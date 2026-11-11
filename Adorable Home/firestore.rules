@@ -1,0 +1,193 @@
+rules_version = '2';
+
+// Paste ALL of this into Firebase console -> Firestore Database -> Rules -> Publish.
+// It covers both the new game (cozyHouses) and the old Sync Test prototype (houses),
+// so the prototype keeps working in the same Firebase project.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    // =====================================================================
+    // Cozy House (the real game)
+    // =====================================================================
+
+    function cozyHouse(houseId) {
+      return get(/databases/$(database)/documents/cozyHouses/$(houseId)).data;
+    }
+
+    function isCozyMember(houseId) {
+      return signedIn() && request.auth.uid in cozyHouse(houseId).members;
+    }
+
+    function isCozyOwner(houseId) {
+      return signedIn() && cozyHouse(houseId).ownerID == request.auth.uid;
+    }
+
+    // Shared rooms (living room...): any member. Bedrooms: only their owner.
+    function canEditCozyRoom(room) {
+      return room.kind != 'bedroom' || room.ownerID == request.auth.uid;
+    }
+
+    function changedKeys() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+
+    // memberNames may only change for the player making the request.
+    function onlyMyNameChanged() {
+      return !('memberNames' in changedKeys())
+        || request.resource.data.memberNames.diff(resource.data.memberNames)
+             .affectedKeys().hasOnly([request.auth.uid]);
+    }
+
+    function validGrid(d) {
+      return d.gridCols is int && d.gridRows is int
+        && d.get('wallRows', 3) is int && d.get('wallRows', 3) >= 1 && d.get('wallRows', 3) <= 20
+        && d.get('loftRows', 0) is int && d.get('loftRows', 0) >= 0 && d.get('loftRows', 0) < d.gridRows
+        && d.gridCols >= 1 && d.gridCols <= 30
+        && d.gridRows >= 1 && d.gridRows <= 30;
+    }
+
+    // Item must have a type, a rotation 0..3, and a top-left cell inside the grid of
+    // its surface: the floor (gridCols x gridRows), the loft (gridCols x loftRows),
+    // the back wall (gridCols x wallRows) or a side wall (gridRows x wallRows).
+    function validItem(d, room) {
+      let surface = d.get('surface', 'floor');
+      let wallRows = room.get('wallRows', 3);
+      let loftRows = room.get('loftRows', 0);
+      let maxCol = (surface == 'left' || surface == 'right') ? room.gridRows : room.gridCols;
+      let maxRow = surface == 'floor' ? room.gridRows : (surface == 'loft' ? loftRows : wallRows);
+      return d.type is string && d.type.size() <= 40
+        && surface in ['floor', 'loft', 'back', 'left', 'right']
+        && d.col is int && d.row is int && d.rotation is int
+        && d.col >= 0 && d.row >= 0
+        && d.col < maxCol && d.row < maxRow
+        && d.rotation >= 0 && d.rotation <= 3;
+    }
+
+    match /cozyHouses/{houseId} {
+      // Anyone signed in can look a house up by its code (needed to join).
+      allow get: if signedIn();
+      // "Which house am I in?" query: only houses that list me.
+      allow list: if signedIn() && request.auth.uid in resource.data.members;
+
+      allow create: if signedIn()
+        && request.resource.data.ownerID == request.auth.uid
+        && request.resource.data.members == [request.auth.uid]
+        && request.resource.data.maxPlayers is int
+        && request.resource.data.maxPlayers >= 1
+        && request.resource.data.maxPlayers <= 8;
+
+      allow update: if signedIn() && (
+        // Owner: may change anything except who owns it; max players 1..8.
+        (resource.data.ownerID == request.auth.uid
+          && request.resource.data.ownerID == request.auth.uid
+          && request.resource.data.maxPlayers is int
+          && request.resource.data.maxPlayers >= 1
+          && request.resource.data.maxPlayers <= 8)
+        ||
+        // Join: a non-member adds only themselves, and only if there's a free slot.
+        (!(request.auth.uid in resource.data.members)
+          && changedKeys().hasOnly(['members', 'memberNames'])
+          && request.resource.data.members.toSet()
+               == resource.data.members.toSet().union([request.auth.uid].toSet())
+          && request.resource.data.members.size() <= resource.data.maxPlayers
+          && onlyMyNameChanged())
+        ||
+        // Member: rename yourself, or leave (remove only yourself).
+        (request.auth.uid in resource.data.members
+          && changedKeys().hasOnly(['members', 'memberNames'])
+          && onlyMyNameChanged()
+          && (request.resource.data.members == resource.data.members
+              || request.resource.data.members.toSet()
+                   == resource.data.members.toSet().difference([request.auth.uid].toSet())))
+      );
+
+      allow delete: if signedIn() && resource.data.ownerID == request.auth.uid;
+
+      match /rooms/{roomId} {
+        allow read: if isCozyMember(houseId);
+
+        // Your own bedroom ("bedroom_<your id>"), or a shared room if you own the house.
+        allow create: if isCozyMember(houseId) && validGrid(request.resource.data) && (
+          (roomId == 'bedroom_' + request.auth.uid
+            && request.resource.data.kind == 'bedroom'
+            && request.resource.data.ownerID == request.auth.uid)
+          ||
+          (request.resource.data.kind == 'shared' && isCozyOwner(houseId))
+        );
+
+        // Room settings (theme, name...) can change, but not its kind, owner or grid size.
+        allow update: if isCozyMember(houseId)
+          && canEditCozyRoom(resource.data)
+          && request.resource.data.kind == resource.data.kind
+          && request.resource.data.ownerID == resource.data.ownerID
+          && request.resource.data.gridCols == resource.data.gridCols
+          && request.resource.data.gridRows == resource.data.gridRows
+          && request.resource.data.get('wallRows', 3) == resource.data.get('wallRows', 3)
+          && request.resource.data.get('loftRows', 0) == resource.data.get('loftRows', 0);
+
+        allow delete: if isCozyOwner(houseId);
+
+        match /items/{itemId} {
+          allow read: if isCozyMember(houseId);
+          allow create, update: if isCozyMember(houseId)
+            && canEditCozyRoom(get(/databases/$(database)/documents/cozyHouses/$(houseId)/rooms/$(roomId)).data)
+            && validItem(request.resource.data,
+                         get(/databases/$(database)/documents/cozyHouses/$(houseId)/rooms/$(roomId)).data);
+          allow delete: if isCozyMember(houseId)
+            && canEditCozyRoom(get(/databases/$(database)/documents/cozyHouses/$(houseId)/rooms/$(roomId)).data);
+        }
+      }
+
+      // One document per player: which room they're in. Only you write your own.
+      match /presence/{playerId} {
+        allow read: if isCozyMember(houseId);
+        allow write: if isCozyMember(houseId) && playerId == request.auth.uid;
+      }
+    }
+
+    // =====================================================================
+    // Old Sync Test prototype (unchanged)
+    // =====================================================================
+
+    function isMember(houseId) {
+      return signedIn() &&
+        request.auth.uid in get(/databases/$(database)/documents/houses/$(houseId)).data.members;
+    }
+
+    function canEditRoom(houseId, roomId) {
+      let room = get(/databases/$(database)/documents/houses/$(houseId)/rooms/$(roomId)).data;
+      return room.kind == 'coop' || room.ownerID == request.auth.uid;
+    }
+
+    match /houses/{houseId} {
+      allow get: if signedIn();
+      allow list: if signedIn() && request.auth.uid in resource.data.members;
+      allow create: if signedIn()
+        && request.resource.data.ownerID == request.auth.uid
+        && request.resource.data.members == [request.auth.uid];
+      allow update: if (signedIn() && request.auth.uid in resource.data.members)
+        || (signedIn()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members'])
+            && request.resource.data.members.toSet()
+                 == resource.data.members.toSet().union([request.auth.uid].toSet()));
+      allow delete: if signedIn() && resource.data.ownerID == request.auth.uid;
+
+      match /rooms/{roomId} {
+        allow read: if isMember(houseId);
+        allow create: if isMember(houseId) && request.resource.data.ownerID == request.auth.uid;
+        allow update, delete: if isMember(houseId)
+          && (resource.data.kind == 'coop' || resource.data.ownerID == request.auth.uid);
+      }
+
+      match /items/{itemId} {
+        allow read: if isMember(houseId);
+        allow create, update: if isMember(houseId) && canEditRoom(houseId, request.resource.data.roomID);
+        allow delete: if isMember(houseId) && canEditRoom(houseId, resource.data.roomID);
+      }
+    }
+  }
+}

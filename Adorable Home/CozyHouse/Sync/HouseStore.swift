@@ -1,0 +1,501 @@
+import Foundation
+import FirebaseAuth
+import FirebaseFirestore
+
+/// All online logic: sign-in, create/join a house, live listeners, edits, presence.
+/// The UI and the SpriteKit scene only read the @Published values and call the methods below.
+///
+/// - Sign-in: anonymous Firebase Auth, one player id per install (phone + Simulator = 2 players).
+/// - Every player who joins gets a bedroom automatically ("bedroom_<their id>"),
+///   so 2 players = living room + 2 bedrooms, 3 players = 3 bedrooms, and so on.
+/// - Live updates: snapshot listeners. Conflicts: last write wins.
+/// - Permissions are enforced on the server by firestore.rules; the checks here are just for the UI.
+@MainActor
+final class HouseStore: ObservableObject {
+    @Published var status = "Starting…"
+    @Published var uid = ""
+    @Published var myName: String
+    @Published var busy = false
+
+    @Published var house: House?
+    @Published private(set) var allRooms: [Room] = []
+    @Published private(set) var itemsByRoom: [String: [PlacedItem]] = [:]
+    @Published private(set) var presence: [String: PlayerPresence] = [:]
+    /// nil = looking at the house overview; otherwise the room you're inside.
+    @Published var currentRoomID: String?
+
+    private lazy var db = Firestore.firestore()
+    private var houseListeners: [ListenerRegistration] = []
+    private var itemListeners: [String: ListenerRegistration] = [:]
+    private var heartbeat: Task<Void, Never>?
+    private var started = false
+    private var checkedBedroom = false
+
+    init() {
+        myName = UserDefaults.standard.string(forKey: "nickname") ?? "Player\(Int.random(in: 100...999))"
+    }
+
+    // MARK: - Derived values for the UI
+
+    var isOwner: Bool { house?.ownerID == uid && !uid.isEmpty }
+
+    /// Rooms to show, in tab order: shared rooms first, then one bedroom per current member (join order).
+    var rooms: [Room] {
+        guard let house else { return [] }
+        let shared = allRooms.filter { $0.kind == .shared }.sorted { $0.order < $1.order }
+        let bedrooms = house.members.compactMap { member in
+            allRooms.first { $0.kind == .bedroom && $0.ownerID == member }
+        }
+        return shared + bedrooms
+    }
+
+    var currentRoom: Room? { rooms.first { $0.id == currentRoomID } }
+
+    func items(in roomID: String) -> [PlacedItem] { itemsByRoom[roomID] ?? [] }
+
+    func canEdit(_ room: Room) -> Bool { room.canEdit(by: uid) }
+
+    func displayName(of room: Room) -> String {
+        switch room.kind {
+        case .shared: return room.name
+        case .bedroom: return room.ownerID == uid ? "My Bedroom" : "\(house?.name(of: room.ownerID) ?? "Player")'s Bedroom"
+        }
+    }
+
+    /// Line under the room name: where the bedroom's owner is ("Jo is away · 1d"), or who's here.
+    func statusLine(for room: Room) -> String? {
+        guard let house else { return nil }
+        let here = visitors(in: room.id).map(\.name)
+        if room.kind == .shared || room.ownerID == uid {
+            return here.isEmpty ? (room.ownerID == uid ? "Your room" : nil) : here.joined(separator: ", ") + " here"
+        }
+        let name = house.name(of: room.ownerID)
+        guard let p = presence[room.ownerID], p.updatedAt != .distantPast else { return "\(name) hasn't been home yet" }
+        if p.isOnline {
+            if p.roomID == room.id { return "\(name) is here" }
+            if let other = rooms.first(where: { $0.id == p.roomID }) { return "\(name) is in \(displayName(of: other))" }
+            return "\(name) is home"
+        }
+        return "\(name) is away · \(Self.timeAgo(p.updatedAt))"
+    }
+
+    static func timeAgo(_ date: Date) -> String {
+        let s = Date().timeIntervalSince(date)
+        if s < 3600 { return "\(max(1, Int(s / 60)))m" }
+        if s < 86400 { return "\(Int(s / 3600))h" }
+        return "\(Int(s / 86400))d"
+    }
+
+    /// Other players who are online and in this room right now (shown as wandering NPCs).
+    func visitors(in roomID: String) -> [PlayerPresence] {
+        presence.values
+            .filter { $0.id != uid && $0.roomID == roomID && $0.isOnline && (house?.members.contains($0.id) ?? false) }
+            .sorted { $0.id < $1.id }
+    }
+
+    // MARK: - Startup
+
+    func start() async {
+        guard !started else { return }
+        started = true
+        do {
+            if let user = Auth.auth().currentUser {
+                uid = user.uid
+            } else {
+                uid = try await Auth.auth().signInAnonymously().user.uid
+            }
+            let snap = try await housesRef
+                .whereField("members", arrayContains: uid)
+                .limit(to: 1)
+                .getDocuments()
+            if let doc = snap.documents.first {
+                open(doc.documentID)
+            } else {
+                status = "Create a house, or join one with a code"
+            }
+        } catch {
+            started = false
+            handle(error)
+        }
+    }
+
+    // MARK: - Create / join / leave
+
+    func createHouse() async {
+        busy = true; defer { busy = false }
+        do {
+            let code = Self.makeCode()
+            try await housesRef.document(code).setData([
+                "name": "Our House",
+                "ownerID": uid,
+                "members": [uid],
+                "memberNames": [uid: myName],
+                "maxPlayers": GameConfig.defaultMaxPlayers,
+                "createdAt": FieldValue.serverTimestamp(),
+            ])
+            // Rooms are written after the house exists, so the rules can see we're a member.
+            try await roomsRef(code).document(GameConfig.livingRoomID).setData([
+                "kind": RoomKind.shared.rawValue,
+                "name": "Living Room",
+                "ownerID": "",
+                "theme": "living",
+                "gridCols": GameConfig.livingRoomGrid.cols,
+                "gridRows": GameConfig.livingRoomGrid.rows,
+                "wallRows": GameConfig.wallGridRows,
+                "loftRows": GameConfig.loftRows,
+                "order": 0,
+            ])
+            try await createMyBedroom(in: code)
+            open(code)
+            status = "House created. Send the code to your teammate"
+        } catch {
+            handle(error)
+        }
+    }
+
+    func join(code raw: String) async {
+        // Keep only letters/digits, so a pasted "Join my house with code K7PQ2M" also works
+        let code = String(raw.uppercased().filter { $0.isLetter || $0.isNumber }.suffix(6))
+        guard code.count == 6 else { status = "Type the 6-character house code first"; return }
+        busy = true; defer { busy = false }
+        do {
+            let ref = housesRef.document(code)
+            let doc = try await ref.getDocument()
+            guard let data = doc.data() else { status = "No house with code \(code)"; return }
+            let members = data["members"] as? [String] ?? []
+            let maxPlayers = data["maxPlayers"] as? Int ?? GameConfig.defaultMaxPlayers
+            if !members.contains(uid) {
+                guard members.count < maxPlayers else {
+                    status = "That house is full (\(maxPlayers) players). The owner can allow more in House settings."
+                    return
+                }
+                try await ref.updateData([
+                    "members": FieldValue.arrayUnion([uid]),
+                    "memberNames.\(uid)": myName,
+                ])
+            }
+            try await createMyBedroom(in: code)
+            open(code)
+            status = "Joined house \(code)"
+        } catch {
+            handle(error)
+        }
+    }
+
+    func leaveHouse() async {
+        guard let house, !isOwner else { return }
+        do {
+            try await presenceRef(house.id).document(uid).delete()
+            try await housesRef.document(house.id).updateData(["members": FieldValue.arrayRemove([uid])])
+        } catch {
+            handle(error)
+        }
+        // Your bedroom stays in the database, so if you rejoin your furniture is still there.
+        close()
+        status = "You left the house"
+    }
+
+    // MARK: - Settings
+
+    func setNickname(_ name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        myName = String(trimmed.prefix(20))
+        UserDefaults.standard.set(myName, forKey: "nickname")
+        guard let house else { return }
+        housesRef.document(house.id).updateData(["memberNames.\(uid)": myName], completion: report)
+        writePresence()
+    }
+
+    /// Owner only. Raising this lets more players join; each new player gets a bedroom.
+    func setMaxPlayers(_ n: Int) {
+        guard let house, isOwner else { return }
+        let value = min(max(n, house.members.count, 1), GameConfig.maxPlayersLimit)
+        housesRef.document(house.id).updateData(["maxPlayers": value], completion: report)
+    }
+
+    // MARK: - Rooms
+
+    /// Enter a room, or pass nil to go back to the house overview.
+    func enterRoom(_ id: String?) {
+        currentRoomID = id
+        writePresence()
+    }
+
+    // MARK: - Items (grid placement)
+
+    /// Places a new item at the free spot nearest the room's center. Returns its id.
+    @discardableResult
+    func addItem(_ def: ItemDefinition, to room: Room) -> String? {
+        guard let house, canEdit(room) else { return nil }
+        guard let found = GridLogic.freeSpot(for: def, room: room, items: items(in: room.id)) else {
+            status = "No free space for a \(def.name.lowercased()) in this room"
+            return nil
+        }
+        let (spot, surface) = found
+        let ref = itemsRef(house.id, room.id).document()
+        // Firestore shows local writes in the listeners immediately, then syncs in the background.
+        ref.setData([
+            "type": def.id,
+            "surface": surface.rawValue,
+            "col": spot.col,
+            "row": spot.row,
+            "rotation": 0,
+            "placedBy": uid,
+            "lastEditor": myName,
+            "updatedAt": FieldValue.serverTimestamp(),
+        ], completion: report)
+        return ref.documentID
+    }
+
+    /// Move an item to another cell, possibly on another surface (a painting to a side wall).
+    func moveItem(_ item: PlacedItem, to origin: GridPoint, on surface: Surface) {
+        guard let house, let room = rooms.first(where: { $0.id == item.roomID }), canEdit(room) else { return }
+        guard GridLogic.canPlace(item.definition, rotation: item.rotation, at: origin, on: surface, room: room,
+                                 items: items(in: room.id), ignoring: item.id) else { return }
+        itemsRef(house.id, room.id).document(item.id).updateData([
+            "surface": surface.rawValue,
+            "col": origin.col,
+            "row": origin.row,
+            "lastEditor": myName,
+            "updatedAt": FieldValue.serverTimestamp(),
+        ], completion: report)
+    }
+
+    func rotateItem(_ item: PlacedItem) {
+        guard let house, let room = rooms.first(where: { $0.id == item.roomID }), canEdit(room) else { return }
+        guard !item.surface.isWall else { status = "Wall items can't be rotated"; return }
+        let deck = item.surface
+        let newRotation = (item.rotation + 1) % 4
+        let size = PlacedItem.footprint(of: item.definition, rotation: newRotation)
+        let others = items(in: room.id)
+        // Try the same spot first, then nudged back inside the room.
+        let tries = [GridPoint(col: item.col, row: item.row),
+                     GridLogic.clamp(GridPoint(col: item.col, row: item.row), size: size, grid: GridLogic.grid(of: deck, in: room))]
+        guard let spot = tries.first(where: {
+            GridLogic.canPlace(item.definition, rotation: newRotation, at: $0, on: deck, room: room, items: others, ignoring: item.id)
+        }) else {
+            status = "No space to rotate it here"
+            return
+        }
+        itemsRef(house.id, room.id).document(item.id).updateData([
+            "rotation": newRotation,
+            "col": spot.col,
+            "row": spot.row,
+            "lastEditor": myName,
+            "updatedAt": FieldValue.serverTimestamp(),
+        ], completion: report)
+    }
+
+    func deleteItem(_ item: PlacedItem) {
+        guard let house, let room = rooms.first(where: { $0.id == item.roomID }), canEdit(room) else { return }
+        itemsRef(house.id, room.id).document(item.id).delete(completion: report)
+    }
+
+    // MARK: - Live listeners
+
+    private func open(_ code: String) {
+        close()
+        checkedBedroom = false
+        let houseDoc = housesRef.document(code)
+
+        houseListeners.append(houseDoc.addSnapshotListener { [weak self] snap, error in
+            let data = snap?.data()
+            Task { @MainActor in
+                guard let self else { return }
+                if let error { self.handle(error); return }
+                guard let data else {
+                    self.close()
+                    self.status = "The house no longer exists"
+                    return
+                }
+                let house = Self.parseHouse(id: code, data)
+                guard house.members.contains(self.uid) else {
+                    self.close()
+                    self.status = "You are no longer a member of house \(code)"
+                    return
+                }
+                self.house = house
+                if self.status.hasPrefix("Starting") || self.status.hasPrefix("Create a house") {
+                    self.status = self.isOwner ? "You are the owner" : "You are a member"
+                }
+            }
+        })
+
+        houseListeners.append(roomsRef(code).addSnapshotListener { [weak self] snap, error in
+            let rooms = snap?.documents.compactMap { Self.parseRoom(id: $0.documentID, $0.data()) } ?? []
+            let fromServer = snap?.metadata.isFromCache == false
+            Task { @MainActor in
+                guard let self else { return }
+                if let error { self.handle(error); return }
+                self.allRooms = rooms
+                self.listenToItems(of: rooms, house: code)
+                // Self-healing: if my bedroom is missing (e.g. an older app version), create it.
+                if !self.checkedBedroom, fromServer {
+                    self.checkedBedroom = true
+                    if !rooms.contains(where: { $0.id == GameConfig.bedroomID(for: self.uid) }) {
+                        Task { try? await self.createMyBedroom(in: code) }
+                    }
+                }
+            }
+        })
+
+        houseListeners.append(presenceRef(code).addSnapshotListener { [weak self] snap, error in
+            let list = snap?.documents.map { Self.parsePresence(id: $0.documentID, $0.data(with: .estimate)) } ?? []
+            Task { @MainActor in
+                guard let self else { return }
+                if let error { self.handle(error); return }
+                self.presence = Dictionary(uniqueKeysWithValues: list.map { ($0.id, $0) })
+            }
+        })
+
+        currentRoomID = nil
+        startHeartbeat()
+    }
+
+    /// One items listener per room, so switching rooms is instant.
+    private func listenToItems(of rooms: [Room], house code: String) {
+        for room in rooms where itemListeners[room.id] == nil {
+            let roomID = room.id
+            itemListeners[roomID] = itemsRef(code, roomID).addSnapshotListener { [weak self] snap, error in
+                let items = snap?.documents.map { Self.parseItem(id: $0.documentID, roomID: roomID, $0.data()) } ?? []
+                Task { @MainActor in
+                    guard let self else { return }
+                    if let error { self.handle(error); return }
+                    self.itemsByRoom[roomID] = items
+                }
+            }
+        }
+    }
+
+    private func close() {
+        houseListeners.forEach { $0.remove() }
+        itemListeners.values.forEach { $0.remove() }
+        houseListeners = []
+        itemListeners = [:]
+        heartbeat?.cancel()
+        heartbeat = nil
+        house = nil
+        allRooms = []
+        itemsByRoom = [:]
+        presence = [:]
+    }
+
+    // MARK: - Presence
+
+    private func startHeartbeat() {
+        heartbeat?.cancel()
+        writePresence()
+        heartbeat = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: UInt64(GameConfig.presenceHeartbeat * 1_000_000_000))
+                await self?.writePresence()
+            }
+        }
+    }
+
+    /// Call when the app comes back to the foreground.
+    func refreshPresence() { if house != nil { writePresence() } }
+
+    private func writePresence() {
+        guard let house, !uid.isEmpty else { return }
+        let room = currentRoom
+        let activity = room == nil ? "overview" : (canEdit(room!) ? "decorating" : "visiting")
+        presenceRef(house.id).document(uid).setData([
+            "name": myName,
+            "roomID": room?.id ?? "",          // "" = on the house overview
+            "activity": activity,
+            "updatedAt": FieldValue.serverTimestamp(),
+        ], completion: report)
+    }
+
+    // MARK: - Firestore paths & parsing
+
+    private var housesRef: CollectionReference { db.collection(GameConfig.housesCollection) }
+    private func roomsRef(_ house: String) -> CollectionReference { housesRef.document(house).collection("rooms") }
+    private func itemsRef(_ house: String, _ room: String) -> CollectionReference { roomsRef(house).document(room).collection("items") }
+    private func presenceRef(_ house: String) -> CollectionReference { housesRef.document(house).collection("presence") }
+
+    private func createMyBedroom(in code: String) async throws {
+        let ref = roomsRef(code).document(GameConfig.bedroomID(for: uid))
+        if try await ref.getDocument().exists { return }
+        try await ref.setData([
+            "kind": RoomKind.bedroom.rawValue,
+            "name": "Bedroom",
+            "ownerID": uid,
+            "theme": "bedroom",
+            "gridCols": GameConfig.bedroomGrid.cols,
+            "gridRows": GameConfig.bedroomGrid.rows,
+            "wallRows": GameConfig.wallGridRows,
+            "loftRows": GameConfig.loftRows,
+            "order": Date().timeIntervalSince1970,
+        ])
+    }
+
+    nonisolated private static func parseHouse(id: String, _ d: [String: Any]) -> House {
+        House(id: id,
+              name: d["name"] as? String ?? "Our House",
+              ownerID: d["ownerID"] as? String ?? "",
+              members: d["members"] as? [String] ?? [],
+              memberNames: d["memberNames"] as? [String: String] ?? [:],
+              maxPlayers: d["maxPlayers"] as? Int ?? GameConfig.defaultMaxPlayers)
+    }
+
+    nonisolated private static func parseRoom(id: String, _ d: [String: Any]) -> Room? {
+        guard let kind = RoomKind(rawValue: d["kind"] as? String ?? "") else { return nil }
+        return Room(id: id,
+                    kind: kind,
+                    ownerID: d["ownerID"] as? String ?? "",
+                    name: d["name"] as? String ?? "Room",
+                    theme: d["theme"] as? String ?? "living",
+                    grid: GridSize(cols: d["gridCols"] as? Int ?? 8, rows: d["gridRows"] as? Int ?? 6),
+                    wallRows: d["wallRows"] as? Int ?? GameConfig.wallGridRows,
+                    loftRows: d["loftRows"] as? Int ?? 0,
+                    order: d["order"] as? Double ?? Double(d["order"] as? Int ?? 0))
+    }
+
+    nonisolated private static func parseItem(id: String, roomID: String, _ d: [String: Any]) -> PlacedItem {
+        PlacedItem(id: id,
+                   roomID: roomID,
+                   type: d["type"] as? String ?? "unknown",
+                   surface: Surface(rawValue: d["surface"] as? String ?? "") ?? .floor,
+                   col: d["col"] as? Int ?? 0,
+                   row: d["row"] as? Int ?? 0,
+                   rotation: d["rotation"] as? Int ?? 0,
+                   lastEditor: d["lastEditor"] as? String ?? "")
+    }
+
+    nonisolated private static func parsePresence(id: String, _ d: [String: Any]) -> PlayerPresence {
+        PlayerPresence(id: id,
+                       name: d["name"] as? String ?? "Player",
+                       roomID: d["roomID"] as? String ?? "",
+                       activity: d["activity"] as? String ?? "",
+                       updatedAt: (d["updatedAt"] as? Timestamp)?.dateValue() ?? .distantPast)
+    }
+
+    // MARK: - Helpers
+
+    /// 6 characters, no look-alikes (0/O, 1/I/L).
+    private static func makeCode() -> String {
+        let chars = Array("ABCDEFGHJKMNPQRSTUVWXYZ23456789")
+        return String((0..<6).map { _ in chars.randomElement()! })
+    }
+
+    /// Completion handler for fire-and-forget writes.
+    private nonisolated func report(_ error: Error?) {
+        guard let error else { return }
+        Task { @MainActor in self.handle(error) }
+    }
+
+    private func handle(_ error: Error) {
+        let ns = error as NSError
+        if ns.domain == FirestoreErrorDomain, ns.code == 7 {            // PERMISSION_DENIED
+            status = "Permission denied (are the new firestore.rules published? README Step 3)"
+        } else if ns.domain == AuthErrorDomain, ns.code == 17006 {      // operationNotAllowed
+            status = "Anonymous sign-in is off (README Step 3)"
+        } else {
+            status = "Error: \(error.localizedDescription)"
+        }
+        print("Firebase error:", error)
+    }
+}
