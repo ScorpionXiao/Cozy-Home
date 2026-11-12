@@ -9,6 +9,9 @@ What's in it:
 - **Grid placement**: every room is a grid of cells. Items cover whole cells (a sofa is 3×1, a bed 2×3), snap to the grid while you drag, turn red where they don't fit, and can be rotated. Rugs are a separate layer, so furniture can stand on them.
 - **Live sync**: other players' changes appear within about a second. Last write wins.
 - **Permissions** enforced on the server: bedrooms only by their owner, living room by anyone, item positions must be inside the room.
+- **Decorating permissions**: in House settings (the code button), you choose which players may decorate your bedroom, and the house owner can switch players off for the shared rooms.
+- **Several houses**: you can be in many houses at once, owner or not. Tap the house name on the overview for "My houses": switch, join another with a code, or create one. The app reopens the house you were in last.
+- **Delete a house**: the owner can rename or delete the house in House settings. Deleting removes it for everyone.
 - **House overview**: the app opens on the whole house as a dollhouse cut-away (living room on the ground floor, bedrooms above, 2 per floor, more floors as players join). Each room shows a live mini picture of its furniture and who's inside. Tap a room to go in; "‹ Home" goes back.
 - **Stage view inside rooms (portrait)**: each room is a tall box seen from the front, like a shoebox: ceiling with beams, back wall, two side walls and a floor going back into the screen, all toward one vanishing point. Things lower on screen are closer, so they're drawn bigger and on top.
 - **Double-deck rooms**: every room has a loft along the back wall (3 rows deep) with a railing, reached by stairs on the left. Furniture can go on the floor (also under the loft) or up on the loft; drag it from one level to the other. The stairs block their floor cells.
@@ -62,6 +65,11 @@ Left sidebar → **Firestore** (under Project shortcuts, or Databases & Storage 
 | 9 | | Tap ›, go to A's Bedroom, tap Decorate | "Only A can decorate this room"; header shows where A is ("A is in Living Room" / "A is away · 5m") |
 | 10 | House settings → Max players 3 | | An empty bedroom slot appears; a 3rd device (another Simulator) can join and gets a bedroom on a new floor |
 | 11 | Tap Shop / Chores / Bento | | "Coming soon" sheet |
+| 12 | Code button → "Who can decorate My Bedroom" → switch B on | Go to A's Bedroom, tap Decorate | B can now decorate A's bedroom. Switch B off: B gets the "Only A can decorate" message again |
+| 13 | "Who can decorate Living Room" → switch B off | Living Room, tap Decorate | B can't decorate the living room until A switches them back on |
+| 14 | | Tap the house name → Create a house | B now owns a second house. Tap the house name again: both houses are listed, tap one to switch |
+| 15 | Tap the house name → join B's new code | | A is in two houses and can switch between them |
+| 16 | In A's own house: code button → Delete this house → confirm | | The house disappears for both; each lands in their other house (or the start screen) |
 
 Watch the data live in Firebase console → Firestore → Data → `cozyHouses`.
 
@@ -103,13 +111,13 @@ The loft, railing and stairs are separate images because furniture has to be abl
 
 ```
 cozyHouses/{CODE}                         name, ownerID, members:[uid], memberNames:{uid:name}, maxPlayers
-cozyHouses/{CODE}/rooms/living            kind:"shared", name, theme, gridCols, gridRows, wallRows, loftRows, order
-cozyHouses/{CODE}/rooms/bedroom_{uid}     kind:"bedroom", ownerID, theme, gridCols, gridRows, wallRows, loftRows, order
+cozyHouses/{CODE}/rooms/living            kind:"shared", name, theme, gridCols, gridRows, wallRows, loftRows, order, blocked:[uid]
+cozyHouses/{CODE}/rooms/bedroom_{uid}     kind:"bedroom", ownerID, theme, gridCols, gridRows, wallRows, loftRows, order, editors:[uid]
 cozyHouses/{CODE}/rooms/{room}/items/{id} type, surface(floor/loft/back/left/right), col, row, rotation(0-3), placedBy, lastEditor, updatedAt
 cozyHouses/{CODE}/presence/{uid}          name, roomID, activity, updatedAt   (heartbeat every 60 s)
 ```
 
-`col,row` is the item's top-left cell on its surface. Floor: row 0 is against the back wall. Walls: row 0 is the top row; on side walls col 0 is the back corner. Loft: same as the floor, rows 0..loftRows-1 from the back wall. Rooms also store `wallRows` (11) and `loftRows` (3). A player who leaves keeps their bedroom in the database (hidden), so it comes back if they rejoin.
+`col,row` is the item's top-left cell on its surface. Floor: row 0 is against the back wall. Walls: row 0 is the top row; on side walls col 0 is the back corner. Loft: same as the floor, rows 0..loftRows-1 from the back wall. Rooms also store `wallRows` (11) and `loftRows` (3). `editors` = extra players allowed to decorate a bedroom; `blocked` = players not allowed to decorate a shared room. A player who leaves keeps their bedroom in the database (hidden), so it comes back if they rejoin.
 
 ## Ready for later
 
@@ -122,7 +130,7 @@ cozyHouses/{CODE}/presence/{uid}          name, roomID, activity, updatedAt   (h
 
 - **"The project is damaged" / won't open**: Xcode is older than 16. Update Xcode.
 - **`No such module 'FirebaseAuth'`**: package still downloading; wait, or File → Packages → Resolve Package Versions.
-- **"Permission denied" in the status line**: the new `firestore.rules` aren't published (Step 3).
+- **"Permission denied" in the status line**: the new `firestore.rules` aren't published (Step 3). Publish them again whenever `firestore.rules` changes (permissions and deleting a house need the latest version).
 - **"GoogleService-Info.plist is missing" screen**: Step 2. It must be inside the `CozyHouse/` folder.
 - **Joined the wrong house / want a clean start**: delete `cozyHouses` in the Firestore Data tab and delete the app from the device.
 - Any build error: screenshot the red error (the Issue navigator, ⌘5, shows them all) and send it over.

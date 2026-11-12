@@ -10,6 +10,7 @@ struct HouseView: View {
     @StateObject private var holder = SceneHolder()
     @State private var selectedID: String?
     @State private var showSettings = false
+    @State private var showHouses = false
     @State private var decorating = false
     @State private var comingSoon: Tab?
 
@@ -46,6 +47,9 @@ struct HouseView: View {
         .sheet(isPresented: $showSettings) {
             HouseSettingsView().environmentObject(store)
         }
+        .sheet(isPresented: $showHouses) {
+            LobbyView(onDone: { showHouses = false }).environmentObject(store)
+        }
         .sheet(item: $comingSoon) { tab in
             ContentUnavailableView(tab.rawValue, systemImage: tab.icon,
                                    description: Text("Coming soon. This tab is a placeholder so the layout matches the design."))
@@ -63,10 +67,18 @@ struct HouseView: View {
     private var overviewScreen: some View {
         VStack(spacing: 0) {
             HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(store.house?.name ?? "Our House").font(.title2.bold())
-                    Text("Tap a room to go in").font(.caption).foregroundStyle(.secondary)
+                // Tap the house name to see all your houses, switch, or join/create another.
+                Button { showHouses = true } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 4) {
+                            Text(store.house?.name ?? "Our House").font(.title2.bold())
+                            Image(systemName: "chevron.down.circle.fill").font(.subheadline)
+                        }
+                        Text(store.myHouses.count > 1 ? "\(store.myHouses.count) houses · tap to switch" : "Tap a room to go in")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 }
+                .buttonStyle(.plain)
                 Spacer()
                 codeButton
             }
@@ -287,7 +299,7 @@ struct HouseView: View {
                     decorating.toggle()
                     if !decorating { selectedID = nil }
                 } else {
-                    store.status = "Only \(store.house?.name(of: room.ownerID) ?? "the owner") can decorate this room"
+                    store.status = store.noPermissionMessage(for: room)
                 }
             } else {
                 // From the overview, Decorate opens your own bedroom.

@@ -5,6 +5,8 @@ struct HouseSettingsView: View {
     @EnvironmentObject var store: HouseStore
     @Environment(\.dismiss) private var dismiss
     @State private var nickname = ""
+    @State private var houseName = ""
+    @State private var confirmDelete = false
 
     var body: some View {
         NavigationStack {
@@ -49,6 +51,11 @@ struct HouseSettingsView: View {
                         }
                     }
 
+                    // Who may decorate: your bedroom (you decide) and, for the house owner, the shared rooms.
+                    ForEach(store.rooms.filter { store.canManagePermissions(of: $0) }) { room in
+                        permissionSection(room, house: house)
+                    }
+
                     Section("Me") {
                         TextField("Nickname", text: $nickname)
                             .onSubmit { store.setNickname(nickname) }
@@ -57,7 +64,19 @@ struct HouseSettingsView: View {
                             .font(.caption2).foregroundStyle(.secondary)
                     }
 
-                    if !store.isOwner {
+                    if store.isOwner {
+                        Section("House name") {
+                            TextField("House name", text: $houseName)
+                                .onSubmit { store.renameHouse(houseName) }
+                            Button("Save name") { store.renameHouse(houseName) }
+                        }
+                        Section {
+                            Button("Delete this house", role: .destructive) { confirmDelete = true }
+                                .disabled(store.busy)
+                        } footer: {
+                            Text("Removes the house, every room and all furniture for all players. This can't be undone.")
+                        }
+                    } else {
                         Section {
                             Button("Leave house", role: .destructive) {
                                 dismiss()
@@ -69,7 +88,44 @@ struct HouseSettingsView: View {
             }
             .navigationTitle("House")
             .toolbar { Button("Done") { dismiss() } }
-            .onAppear { nickname = store.myName }
+            .onAppear {
+                nickname = store.myName
+                houseName = store.house?.name ?? ""
+            }
+            .confirmationDialog("Delete \(store.house?.name ?? "this house") for everyone?",
+                                isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("Delete house", role: .destructive) {
+                    dismiss()
+                    Task { await store.deleteHouse() }
+                }
+                Button("Cancel", role: .cancel) {}
+            }
+        }
+    }
+
+    /// One switch per other player: on = they may decorate this room.
+    @ViewBuilder
+    private func permissionSection(_ room: Room, house: House) -> some View {
+        let others = house.members.filter { $0 != store.uid && $0 != room.ownerID }
+        Section {
+            if others.isEmpty {
+                Text("No other players yet").foregroundStyle(.secondary)
+            }
+            ForEach(others, id: \.self) { member in
+                if room.kind == .shared && member == house.ownerID {
+                    EmptyView()
+                } else {
+                    Toggle(house.name(of: member), isOn: Binding(
+                        get: { store.canEdit(room, player: member) },
+                        set: { store.setPermission($0, for: member, in: room) }))
+                }
+            }
+        } header: {
+            Text("Who can decorate \(store.displayName(of: room))")
+        } footer: {
+            Text(room.kind == .bedroom
+                 ? "Only you can decorate your bedroom unless you switch a player on here."
+                 : "Everyone can decorate shared rooms unless you switch a player off here.")
         }
     }
 

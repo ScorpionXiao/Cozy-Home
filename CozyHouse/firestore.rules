@@ -26,9 +26,12 @@ service cloud.firestore {
       return signedIn() && cozyHouse(houseId).ownerID == request.auth.uid;
     }
 
-    // Shared rooms (living room...): any member. Bedrooms: only their owner.
-    function canEditCozyRoom(room) {
-      return room.kind != 'bedroom' || room.ownerID == request.auth.uid;
+    // Bedrooms: their owner, plus players the owner added to `editors`.
+    // Shared rooms (living room...): any member not in `blocked`; the house owner always.
+    function canEditCozyRoom(houseId, room) {
+      return room.kind == 'bedroom'
+        ? (room.ownerID == request.auth.uid || request.auth.uid in room.get('editors', []))
+        : (!(request.auth.uid in room.get('blocked', [])) || isCozyOwner(houseId));
     }
 
     function changedKeys() {
@@ -120,8 +123,13 @@ service cloud.firestore {
         );
 
         // Room settings (theme, name...) can change, but not its kind, owner or grid size.
+        // Permissions: only the bedroom's owner changes `editors`, only the house owner changes `blocked`.
         allow update: if isCozyMember(houseId)
-          && canEditCozyRoom(resource.data)
+          && canEditCozyRoom(houseId, resource.data)
+          && (!('editors' in changedKeys())
+              || (resource.data.ownerID == request.auth.uid && request.resource.data.editors is list))
+          && (!('blocked' in changedKeys())
+              || (isCozyOwner(houseId) && request.resource.data.blocked is list))
           && request.resource.data.kind == resource.data.kind
           && request.resource.data.ownerID == resource.data.ownerID
           && request.resource.data.gridCols == resource.data.gridCols
@@ -134,11 +142,12 @@ service cloud.firestore {
         match /items/{itemId} {
           allow read: if isCozyMember(houseId);
           allow create, update: if isCozyMember(houseId)
-            && canEditCozyRoom(get(/databases/$(database)/documents/cozyHouses/$(houseId)/rooms/$(roomId)).data)
+            && canEditCozyRoom(houseId, get(/databases/$(database)/documents/cozyHouses/$(houseId)/rooms/$(roomId)).data)
             && validItem(request.resource.data,
                          get(/databases/$(database)/documents/cozyHouses/$(houseId)/rooms/$(roomId)).data);
-          allow delete: if isCozyMember(houseId)
-            && canEditCozyRoom(get(/databases/$(database)/documents/cozyHouses/$(houseId)/rooms/$(roomId)).data);
+          // The house owner may delete any item (needed to delete the whole house).
+          allow delete: if isCozyOwner(houseId) || (isCozyMember(houseId)
+            && canEditCozyRoom(houseId, get(/databases/$(database)/documents/cozyHouses/$(houseId)/rooms/$(roomId)).data));
         }
       }
 
@@ -146,6 +155,7 @@ service cloud.firestore {
       match /presence/{playerId} {
         allow read: if isCozyMember(houseId);
         allow write: if isCozyMember(houseId) && playerId == request.auth.uid;
+        allow delete: if isCozyOwner(houseId);
       }
     }
 

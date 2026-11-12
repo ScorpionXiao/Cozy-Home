@@ -18,6 +18,8 @@ final class HouseStore: ObservableObject {
     @Published var busy = false
 
     @Published var house: House?
+    /// Every house you're a member of (you can be in several and switch between them).
+    @Published private(set) var myHouses: [House] = []
     @Published private(set) var allRooms: [Room] = []
     @Published private(set) var itemsByRoom: [String: [PlacedItem]] = [:]
     @Published private(set) var presence: [String: PlayerPresence] = [:]
@@ -27,6 +29,7 @@ final class HouseStore: ObservableObject {
     private lazy var db = Firestore.firestore()
     private var houseListeners: [ListenerRegistration] = []
     private var itemListeners: [String: ListenerRegistration] = [:]
+    private var myHousesListener: ListenerRegistration?
     private var heartbeat: Task<Void, Never>?
     private var started = false
     private var checkedBedroom = false
@@ -53,7 +56,29 @@ final class HouseStore: ObservableObject {
 
     func items(in roomID: String) -> [PlacedItem] { itemsByRoom[roomID] ?? [] }
 
-    func canEdit(_ room: Room) -> Bool { room.canEdit(by: uid) }
+    /// Bedroom: owner + players they allowed. Shared room: everyone except blocked players; the house owner always.
+    func canEdit(_ room: Room) -> Bool {
+        room.canEdit(by: uid) || (room.kind == .shared && isOwner)
+    }
+
+    /// Can I change who may decorate this room? Bedrooms: their owner. Shared rooms: the house owner.
+    func canManagePermissions(of room: Room) -> Bool {
+        room.kind == .bedroom ? room.ownerID == uid : isOwner
+    }
+
+    /// Does this player have decorating rights in the room (for the toggles in settings)?
+    func canEdit(_ room: Room, player: String) -> Bool {
+        room.canEdit(by: player) || (room.kind == .shared && player == house?.ownerID)
+    }
+
+    /// Message when you try to decorate a room you can't.
+    func noPermissionMessage(for room: Room) -> String {
+        guard let house else { return "You can't decorate this room" }
+        switch room.kind {
+        case .bedroom: return "Only \(house.name(of: room.ownerID)) can decorate this room (they can give you permission)"
+        case .shared: return "\(house.ownerName) took away your decorating permission for this room"
+        }
+    }
 
     func displayName(of room: Room) -> String {
         switch room.kind {
@@ -106,10 +131,14 @@ final class HouseStore: ObservableObject {
             }
             let snap = try await housesRef
                 .whereField("members", arrayContains: uid)
-                .limit(to: 1)
                 .getDocuments()
-            if let doc = snap.documents.first {
-                open(doc.documentID)
+            let codes = snap.documents.map(\.documentID)
+            listenToMyHouses()
+            // Reopen the house you were in last time, or any house you're in.
+            if let last = UserDefaults.standard.string(forKey: Self.lastHouseKey), codes.contains(last) {
+                open(last)
+            } else if let first = codes.first {
+                open(first)
             } else {
                 status = "Create a house, or join one with a code"
             }
@@ -146,6 +175,7 @@ final class HouseStore: ObservableObject {
                 "order": 0,
             ])
             try await createMyBedroom(in: code)
+            listenToMyHouses()
             open(code)
             status = "House created. Send the code to your teammate"
         } catch {
@@ -175,8 +205,9 @@ final class HouseStore: ObservableObject {
                 ])
             }
             try await createMyBedroom(in: code)
+            listenToMyHouses()
             open(code)
-            status = "Joined house \(code)"
+            status = "Joined \(data["name"] as? String ?? "house") \(code)"
         } catch {
             handle(error)
         }
@@ -192,7 +223,45 @@ final class HouseStore: ObservableObject {
         }
         // Your bedroom stays in the database, so if you rejoin your furniture is still there.
         close()
-        status = "You left the house"
+        openAnotherHouse(except: house.id)
+        status = "You left \(house.name)"
+    }
+
+    /// Switch to another house you're a member of.
+    func switchHouse(to code: String) {
+        guard code != house?.id else { return }
+        open(code)
+        status = "Welcome to \(myHouses.first { $0.id == code }?.name ?? "the house")"
+    }
+
+    /// Owner only: deletes the house with all its rooms, furniture and presence, for everyone.
+    /// Firestore doesn't delete sub-collections by itself, so we delete every document, then the house.
+    func deleteHouse() async {
+        guard let house, isOwner else { return }
+        busy = true; defer { busy = false }
+        let code = house.id
+        close()
+        do {
+            var refs: [DocumentReference] = []
+            for room in try await roomsRef(code).getDocuments().documents {
+                refs += try await itemsRef(code, room.documentID).getDocuments().documents.map(\.reference)
+                refs.append(room.reference)
+            }
+            refs += try await presenceRef(code).getDocuments().documents.map(\.reference)
+            // Batches hold at most 500 writes.
+            for start in stride(from: 0, to: refs.count, by: 450) {
+                let batch = db.batch()
+                refs[start..<min(start + 450, refs.count)].forEach { batch.deleteDocument($0) }
+                try await batch.commit()
+            }
+            // The house goes last: the rules need it to check that we're the owner.
+            try await housesRef.document(code).delete()
+            openAnotherHouse(except: code)
+            status = "House \(code) was deleted"
+        } catch {
+            handle(error)
+            open(code)          // something failed: go back into the (partly deleted) house
+        }
     }
 
     // MARK: - Settings
@@ -205,6 +274,24 @@ final class HouseStore: ObservableObject {
         guard let house else { return }
         housesRef.document(house.id).updateData(["memberNames.\(uid)": myName], completion: report)
         writePresence()
+    }
+
+    /// Owner only.
+    func renameHouse(_ name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let house, isOwner, !trimmed.isEmpty else { return }
+        housesRef.document(house.id).updateData(["name": String(trimmed.prefix(30))], completion: report)
+    }
+
+    /// Give a player decorating rights in a room, or take them away.
+    /// Bedrooms: the bedroom's owner decides (stored as `editors`).
+    /// Shared rooms: the house owner decides (stored as `blocked`, since everyone can edit by default).
+    func setPermission(_ allowed: Bool, for player: String, in room: Room) {
+        guard let house, canManagePermissions(of: room), player != room.ownerID, player != house.ownerID || room.kind == .bedroom else { return }
+        let change = allowed ? FieldValue.arrayUnion([player]) : FieldValue.arrayRemove([player])
+        let undo = allowed ? FieldValue.arrayRemove([player]) : FieldValue.arrayUnion([player])
+        let field = room.kind == .bedroom ? "editors" : "blocked"
+        roomsRef(house.id).document(room.id).updateData([field: room.kind == .bedroom ? change : undo], completion: report)
     }
 
     /// Owner only. Raising this lets more players join; each new player gets a bedroom.
@@ -297,6 +384,7 @@ final class HouseStore: ObservableObject {
     private func open(_ code: String) {
         close()
         checkedBedroom = false
+        UserDefaults.standard.set(code, forKey: Self.lastHouseKey)
         let houseDoc = housesRef.document(code)
 
         houseListeners.append(houseDoc.addSnapshotListener { [weak self] snap, error in
@@ -306,12 +394,14 @@ final class HouseStore: ObservableObject {
                 if let error { self.handle(error); return }
                 guard let data else {
                     self.close()
-                    self.status = "The house no longer exists"
+                    self.openAnotherHouse(except: code)
+                    self.status = "House \(code) was deleted by its owner"
                     return
                 }
                 let house = Self.parseHouse(id: code, data)
                 guard house.members.contains(self.uid) else {
                     self.close()
+                    self.openAnotherHouse(except: code)
                     self.status = "You are no longer a member of house \(code)"
                     return
                 }
@@ -351,6 +441,28 @@ final class HouseStore: ObservableObject {
 
         currentRoomID = nil
         startHeartbeat()
+    }
+
+    /// Live list of all houses I'm in (for the "My houses" list). Stays on while switching houses.
+    private func listenToMyHouses() {
+        guard myHousesListener == nil else { return }
+        myHousesListener = housesRef.whereField("members", arrayContains: uid).addSnapshotListener { [weak self] snap, error in
+            let list = snap?.documents.map { Self.parseHouse(id: $0.documentID, $0.data()) } ?? []
+            Task { @MainActor in
+                guard let self else { return }
+                if let error { self.handle(error); return }
+                self.myHouses = list.sorted { $0.name == $1.name ? $0.id < $1.id : $0.name < $1.name }
+            }
+        }
+    }
+
+    /// After leaving/losing a house: go to another one you're in, or back to the lobby.
+    private func openAnotherHouse(except code: String) {
+        if let next = myHouses.first(where: { $0.id != code }) {
+            open(next.id)
+        } else {
+            UserDefaults.standard.removeObject(forKey: Self.lastHouseKey)
+        }
     }
 
     /// One items listener per room, so switching rooms is instant.
@@ -451,7 +563,9 @@ final class HouseStore: ObservableObject {
                     grid: GridSize(cols: d["gridCols"] as? Int ?? 8, rows: d["gridRows"] as? Int ?? 6),
                     wallRows: d["wallRows"] as? Int ?? GameConfig.wallGridRows,
                     loftRows: d["loftRows"] as? Int ?? 0,
-                    order: d["order"] as? Double ?? Double(d["order"] as? Int ?? 0))
+                    order: d["order"] as? Double ?? Double(d["order"] as? Int ?? 0),
+                    editors: d["editors"] as? [String] ?? [],
+                    blocked: d["blocked"] as? [String] ?? [])
     }
 
     nonisolated private static func parseItem(id: String, roomID: String, _ d: [String: Any]) -> PlacedItem {
@@ -474,6 +588,8 @@ final class HouseStore: ObservableObject {
     }
 
     // MARK: - Helpers
+
+    private static let lastHouseKey = "lastHouse"
 
     /// 6 characters, no look-alikes (0/O, 1/I/L).
     private static func makeCode() -> String {

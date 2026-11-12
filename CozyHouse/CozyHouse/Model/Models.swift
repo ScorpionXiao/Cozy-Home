@@ -5,8 +5,8 @@ import Foundation
 // Firestore layout (see HouseStore.swift for the code that reads/writes it):
 //
 //   cozyHouses/{CODE}                         name, ownerID, members:[uid], memberNames:{uid:name}, maxPlayers
-//   cozyHouses/{CODE}/rooms/living            kind:"shared",  theme, gridCols, gridRows, wallRows, loftRows
-//   cozyHouses/{CODE}/rooms/bedroom_{uid}     kind:"bedroom", ownerID, theme, gridCols, gridRows, wallRows, loftRows
+//   cozyHouses/{CODE}/rooms/living            kind:"shared",  theme, gridCols, gridRows, wallRows, loftRows, blocked:[uid]
+//   cozyHouses/{CODE}/rooms/bedroom_{uid}     kind:"bedroom", ownerID, theme, gridCols, gridRows, wallRows, loftRows, editors:[uid]
 //   cozyHouses/{CODE}/rooms/{room}/items/{id} type, surface, col, row, rotation, placedBy, lastEditor, updatedAt
 //   cozyHouses/{CODE}/presence/{uid}          name, roomID, activity, updatedAt
 
@@ -24,6 +24,7 @@ struct House: Equatable {
     var maxPlayers: Int
 
     func name(of uid: String) -> String { memberNames[uid] ?? "Player" }
+    var ownerName: String { name(of: ownerID) }
     var isFull: Bool { members.count >= maxPlayers }
 }
 
@@ -37,9 +38,16 @@ struct Room: Identifiable, Equatable {
     var wallRows: Int                   // height of the wall grids, in cells
     var loftRows: Int                   // depth of the upper deck (0 = none)
     var order: Double                   // sort order in the room tabs
+    var editors: [String] = []          // bedrooms: other players the owner let decorate
+    var blocked: [String] = []          // shared rooms: players the house owner took decorating away from
 
+    /// Bedroom: its owner plus anyone they added. Shared room: every member except blocked ones.
+    /// (The house owner can always edit shared rooms; HouseStore.canEdit adds that.)
     func canEdit(by uid: String) -> Bool {
-        kind == .shared || ownerID == uid
+        switch kind {
+        case .shared: return !blocked.contains(uid)
+        case .bedroom: return ownerID == uid || editors.contains(uid)
+        }
     }
 }
 
