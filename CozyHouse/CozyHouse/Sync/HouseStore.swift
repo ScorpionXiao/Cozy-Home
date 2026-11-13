@@ -168,7 +168,14 @@ final class HouseStore: ObservableObject {
     func createHouse() async {
         busy = true; defer { busy = false }
         do {
-            let code = Self.makeCode()
+            // 4 digits = 10,000 codes, so make sure this one isn't taken.
+            var code = Self.makeCode()
+            var tries = 0
+            while try await housesRef.document(code).getDocument().exists {
+                tries += 1
+                guard tries < 20 else { status = "Couldn't find a free house code. Try again"; return }
+                code = Self.makeCode()
+            }
             try await housesRef.document(code).setData([
                 "name": "Maple Tree",
                 "ownerID": uid,
@@ -192,8 +199,13 @@ final class HouseStore: ObservableObject {
 
     func join(code raw: String) async {
         // Keep only letters/digits, so a pasted "Join my house with code K7PQ2M" also works
-        let code = String(raw.uppercased().filter { $0.isLetter || $0.isNumber }.suffix(6))
-        guard code.count == 6 else { status = "Type the 6-character house code first"; return }
+        // Take the last word, so a pasted "Join my house with code 4821" also works.
+        // New codes are 4 digits; houses made earlier have 6 letters/digits and still work.
+        let code = raw.uppercased().split(whereSeparator: { !($0.isLetter || $0.isNumber) }).last.map(String.init) ?? ""
+        guard (code.count == 4 && code.allSatisfy(\.isNumber)) || code.count == 6 else {
+            status = "Type the 4-digit house code first"
+            return
+        }
         busy = true; defer { busy = false }
         do {
             let ref = housesRef.document(code)
@@ -734,10 +746,9 @@ final class HouseStore: ObservableObject {
 
     private static let lastHouseKey = "lastHouse"
 
-    /// 6 characters, no look-alikes (0/O, 1/I/L).
+    /// 4 digits, e.g. "0482".
     private static func makeCode() -> String {
-        let chars = Array("ABCDEFGHJKMNPQRSTUVWXYZ23456789")
-        return String((0..<6).map { _ in chars.randomElement()! })
+        String(format: "%04d", Int.random(in: 0...9999))
     }
 
     /// Completion handler for fire-and-forget writes.

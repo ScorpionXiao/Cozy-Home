@@ -27,7 +27,7 @@ struct LobbyView: View {
 
                 Section {
                     HStack {
-                        TextField("Code, e.g. K7PQ2M", text: $joinCode)
+                        TextField("Code, e.g. 4821", text: $joinCode)
                             .font(.title3.monospaced())
                             .textInputAutocapitalization(.characters)
                             .autocorrectionDisabled()
