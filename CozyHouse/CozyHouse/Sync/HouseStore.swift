@@ -6,8 +6,9 @@ import FirebaseFirestore
 /// The UI and the SpriteKit scene only read the @Published values and call the methods below.
 ///
 /// - Sign-in: anonymous Firebase Auth, one player id per install (phone + Simulator = 2 players).
-/// - Every player who joins gets a bedroom automatically ("bedroom_<their id>"),
-///   so 2 players = living room + 2 bedrooms, 3 players = 3 bedrooms, and so on.
+/// - Every house has the shared treehouse rooms (big deck, café, reading nook), and every player
+///   who joins gets a bedroom automatically ("bedroom_<their id>"): the peach pod, the cottage or the
+///   basket nook on the tree. New rooms start with the design's starting furniture.
 /// - Live updates: snapshot listeners. Conflicts: last write wins.
 /// - Permissions are enforced on the server by firestore.rules; the checks here are just for the UI.
 @MainActor
@@ -23,6 +24,10 @@ final class HouseStore: ObservableObject {
     @Published private(set) var allRooms: [Room] = []
     @Published private(set) var itemsByRoom: [String: [PlacedItem]] = [:]
     @Published private(set) var presence: [String: PlayerPresence] = [:]
+    /// My coins and storage in the open house. Everyone starts with the design's 2,000 coins.
+    @Published private(set) var wallet = Wallet(coins: Treehouse.catalog.startCoins)
+    /// False until the wallet has arrived from Firebase (no buying before that).
+    @Published private(set) var walletLoaded = false
     /// nil = looking at the house overview; otherwise the room you're inside.
     @Published var currentRoomID: String?
 
@@ -33,6 +38,8 @@ final class HouseStore: ObservableObject {
     private var heartbeat: Task<Void, Never>?
     private var started = false
     private var checkedBedroom = false
+    private var checkedSharedRooms = false
+    private var roomsFromServer = false
 
     init() {
         myName = UserDefaults.standard.string(forKey: "nickname") ?? "Player\(Int.random(in: 100...999))"
@@ -80,11 +87,19 @@ final class HouseStore: ObservableObject {
         }
     }
 
+    /// "The café", "Your peach pod", "Lisa's cottage"...
     func displayName(of room: Room) -> String {
         switch room.kind {
         case .shared: return room.name
-        case .bedroom: return room.ownerID == uid ? "My Bedroom" : "\(house?.name(of: room.ownerID) ?? "Player")'s Bedroom"
+        case .bedroom:
+            let label = Treehouse.label(for: room)
+            return room.ownerID == uid ? "Your \(label)" : "\(house?.name(of: room.ownerID) ?? "Player")'s \(label)"
         }
+    }
+
+    /// Which character picture a player uses: by their place in the house's member list.
+    func lookIndex(of player: String) -> Int {
+        house?.members.firstIndex(of: player) ?? 0
     }
 
     /// Line under the room name: where the bedroom's owner is ("Jo is away · 1d"), or who's here.
@@ -155,7 +170,7 @@ final class HouseStore: ObservableObject {
         do {
             let code = Self.makeCode()
             try await housesRef.document(code).setData([
-                "name": "Our House",
+                "name": "Maple Tree",
                 "ownerID": uid,
                 "members": [uid],
                 "memberNames": [uid: myName],
@@ -163,17 +178,9 @@ final class HouseStore: ObservableObject {
                 "createdAt": FieldValue.serverTimestamp(),
             ])
             // Rooms are written after the house exists, so the rules can see we're a member.
-            try await roomsRef(code).document(GameConfig.livingRoomID).setData([
-                "kind": RoomKind.shared.rawValue,
-                "name": "Living Room",
-                "ownerID": "",
-                "theme": "living",
-                "gridCols": GameConfig.livingRoomGrid.cols,
-                "gridRows": GameConfig.livingRoomGrid.rows,
-                "wallRows": GameConfig.wallGridRows,
-                "loftRows": GameConfig.loftRows,
-                "order": 0,
-            ])
+            for (index, shared) in GameConfig.sharedRooms.enumerated() {
+                try await createSharedRoom(shared, order: index, in: code)
+            }
             try await createMyBedroom(in: code)
             listenToMyHouses()
             open(code)
@@ -248,6 +255,7 @@ final class HouseStore: ObservableObject {
                 refs.append(room.reference)
             }
             refs += try await presenceRef(code).getDocuments().documents.map(\.reference)
+            refs += try await playersRef(code).getDocuments().documents.map(\.reference)
             // Batches hold at most 500 writes.
             for start in stride(from: 0, to: refs.count, by: 450) {
                 let batch = db.batch()
@@ -297,7 +305,7 @@ final class HouseStore: ObservableObject {
     /// Owner only. Raising this lets more players join; each new player gets a bedroom.
     func setMaxPlayers(_ n: Int) {
         guard let house, isOwner else { return }
-        let value = min(max(n, house.members.count, 1), GameConfig.maxPlayersLimit)
+        let value = max(min(n, GameConfig.maxPlayersLimit), house.members.count, 1)
         housesRef.document(house.id).updateData(["maxPlayers": value], completion: report)
     }
 
@@ -311,14 +319,21 @@ final class HouseStore: ObservableObject {
 
     // MARK: - Items (grid placement)
 
-    /// Places a new item at the free spot nearest the room's center. Returns its id.
+    /// Places a new piece at the free spot nearest the middle of the floor (or wall). Returns its id.
     @discardableResult
     func addItem(_ def: ItemDefinition, to room: Room) -> String? {
         guard let house, canEdit(room) else { return nil }
-        guard let found = GridLogic.freeSpot(for: def, room: room, items: items(in: room.id)) else {
-            status = "No free space for a \(def.name.lowercased()) in this room"
+        guard wallet.count(def.id) > 0 else {
+            status = "You don't have a \(def.name.lowercased()) in storage. Buy one in the Store"
             return nil
         }
+        guard let found = GridLogic.freeSpot(for: def, room: room, items: items(in: room.id)) else {
+            status = "No free squares left in this room"
+            return nil
+        }
+        var next = wallet
+        next.bag[def.id] = wallet.count(def.id) - 1
+        saveWallet(next)
         let (spot, surface) = found
         let ref = itemsRef(house.id, room.id).document()
         // Firestore shows local writes in the listeners immediately, then syncs in the background.
@@ -338,7 +353,7 @@ final class HouseStore: ObservableObject {
     /// Move an item to another cell, possibly on another surface (a painting to a side wall).
     func moveItem(_ item: PlacedItem, to origin: GridPoint, on surface: Surface) {
         guard let house, let room = rooms.first(where: { $0.id == item.roomID }), canEdit(room) else { return }
-        guard GridLogic.canPlace(item.definition, rotation: item.rotation, at: origin, on: surface, room: room,
+        guard GridLogic.canPlace(item.definition, at: origin, on: surface, room: room,
                                  items: items(in: room.id), ignoring: item.id) else { return }
         itemsRef(house.id, room.id).document(item.id).updateData([
             "surface": surface.rawValue,
@@ -349,34 +364,76 @@ final class HouseStore: ObservableObject {
         ], completion: report)
     }
 
-    func rotateItem(_ item: PlacedItem) {
+    /// Mirror a piece left to right (the pictures only have a front view, so pieces can't turn).
+    func flipItem(_ item: PlacedItem) {
         guard let house, let room = rooms.first(where: { $0.id == item.roomID }), canEdit(room) else { return }
-        guard !item.surface.isWall else { status = "Wall items can't be rotated"; return }
-        let deck = item.surface
-        let newRotation = (item.rotation + 1) % 4
-        let size = PlacedItem.footprint(of: item.definition, rotation: newRotation)
-        let others = items(in: room.id)
-        // Try the same spot first, then nudged back inside the room.
-        let tries = [GridPoint(col: item.col, row: item.row),
-                     GridLogic.clamp(GridPoint(col: item.col, row: item.row), size: size, grid: GridLogic.grid(of: deck, in: room))]
-        guard let spot = tries.first(where: {
-            GridLogic.canPlace(item.definition, rotation: newRotation, at: $0, on: deck, room: room, items: others, ignoring: item.id)
-        }) else {
-            status = "No space to rotate it here"
-            return
-        }
         itemsRef(house.id, room.id).document(item.id).updateData([
-            "rotation": newRotation,
-            "col": spot.col,
-            "row": spot.row,
+            "rotation": item.isFlipped ? 0 : 1,
             "lastEditor": myName,
             "updatedAt": FieldValue.serverTimestamp(),
         ], completion: report)
     }
 
-    func deleteItem(_ item: PlacedItem) {
+    /// Takes a piece out of the room and into YOUR storage (furniture is never deleted).
+    func putAway(_ item: PlacedItem) {
         guard let house, let room = rooms.first(where: { $0.id == item.roomID }), canEdit(room) else { return }
         itemsRef(house.id, room.id).document(item.id).delete(completion: report)
+        guard ItemCatalog.item(item.type) != nil else { return }      // unknown piece from another version
+        var next = wallet
+        next.bag[item.type] = wallet.count(item.type) + 1
+        saveWallet(next)
+        status = "The \(item.definition.name.lowercased()) is in your storage"
+    }
+
+    // MARK: - Store, coins and storage
+
+    /// How many of a piece you have: in storage plus the ones you placed in rooms.
+    func ownCount(_ def: ItemDefinition) -> Int {
+        wallet.count(def.id) + itemsByRoom.values.joined().filter { $0.type == def.id && $0.placedBy == uid }.count
+    }
+
+    func owns(_ kind: Treehouse.Kind) -> Bool { kind.price == 0 || wallet.count(kind.bagKey) > 0 }
+
+    /// Buy a piece: it goes to your storage, ready to place in Decorate.
+    @discardableResult
+    func buy(_ def: ItemDefinition) -> Bool {
+        guard house != nil, walletLoaded, wallet.coins >= def.price else { return false }
+        var next = wallet
+        next.coins -= def.price
+        next.bag[def.id] = wallet.count(def.id) + 1
+        saveWallet(next)
+        status = "Bought the \(def.name.lowercased()). It's waiting in Decorate"
+        return true
+    }
+
+    /// Buy a kind of space: once only. Switch your room to it in Decorate → Space.
+    @discardableResult
+    func buy(_ kind: Treehouse.Kind) -> Bool {
+        guard house != nil, walletLoaded, !owns(kind), wallet.coins >= kind.price else { return false }
+        var next = wallet
+        next.coins -= kind.price
+        next.bag[kind.bagKey] = 1
+        saveWallet(next)
+        status = "The \(kind.name) is yours! Switch your room to it in Decorate → Space"
+        return true
+    }
+
+    /// Switch your own room to a kind you own (nil = back to the room as painted on the tree).
+    func setSpace(_ kind: Treehouse.Kind?, for room: Room) {
+        guard let house, room.kind == .bedroom, room.ownerID == uid else { return }
+        if let kind, !owns(kind) { return }
+        roomsRef(house.id).document(room.id).updateData(["space": kind?.id ?? ""], completion: report)
+    }
+
+    /// Only I write my wallet, so the whole document is written each time (and shown right away).
+    private func saveWallet(_ next: Wallet) {
+        guard let house, !uid.isEmpty else { return }
+        wallet = next
+        playersRef(house.id).document(uid).setData([
+            "coins": next.coins,
+            "bag": next.bag.filter { $0.value > 0 },
+            "updatedAt": FieldValue.serverTimestamp(),
+        ], completion: report)
     }
 
     // MARK: - Live listeners
@@ -384,6 +441,8 @@ final class HouseStore: ObservableObject {
     private func open(_ code: String) {
         close()
         checkedBedroom = false
+        checkedSharedRooms = false
+        roomsFromServer = false
         UserDefaults.standard.set(code, forKey: Self.lastHouseKey)
         let houseDoc = housesRef.document(code)
 
@@ -406,6 +465,7 @@ final class HouseStore: ObservableObject {
                     return
                 }
                 self.house = house
+                self.ensureSharedRooms(in: code)
                 if self.status.hasPrefix("Starting") || self.status.hasPrefix("Create a house") {
                     self.status = self.isOwner ? "You are the owner" : "You are a member"
                 }
@@ -420,6 +480,8 @@ final class HouseStore: ObservableObject {
                 if let error { self.handle(error); return }
                 self.allRooms = rooms
                 self.listenToItems(of: rooms, house: code)
+                if fromServer { self.roomsFromServer = true }
+                self.ensureSharedRooms(in: code)
                 // Self-healing: if my bedroom is missing (e.g. an older app version), create it.
                 if !self.checkedBedroom, fromServer {
                     self.checkedBedroom = true
@@ -436,6 +498,21 @@ final class HouseStore: ObservableObject {
                 guard let self else { return }
                 if let error { self.handle(error); return }
                 self.presence = Dictionary(uniqueKeysWithValues: list.map { ($0.id, $0) })
+            }
+        })
+
+        houseListeners.append(playersRef(code).document(uid).addSnapshotListener { [weak self] snap, error in
+            let data = snap?.data()
+            Task { @MainActor in
+                guard let self else { return }
+                if let error { self.handle(error); return }
+                if let data {
+                    let bag = (data["bag"] as? [String: Any] ?? [:]).compactMapValues { ($0 as? NSNumber)?.intValue }
+                    self.wallet = Wallet(coins: (data["coins"] as? NSNumber)?.intValue ?? Treehouse.catalog.startCoins, bag: bag)
+                } else {
+                    self.wallet = Wallet(coins: Treehouse.catalog.startCoins)      // first time in this house
+                }
+                self.walletLoaded = true
             }
         })
 
@@ -491,6 +568,8 @@ final class HouseStore: ObservableObject {
         allRooms = []
         itemsByRoom = [:]
         presence = [:]
+        wallet = Wallet(coins: Treehouse.catalog.startCoins)
+        walletLoaded = false
     }
 
     // MARK: - Presence
@@ -527,26 +606,88 @@ final class HouseStore: ObservableObject {
     private func roomsRef(_ house: String) -> CollectionReference { housesRef.document(house).collection("rooms") }
     private func itemsRef(_ house: String, _ room: String) -> CollectionReference { roomsRef(house).document(room).collection("items") }
     private func presenceRef(_ house: String) -> CollectionReference { housesRef.document(house).collection("presence") }
+    private func playersRef(_ house: String) -> CollectionReference { housesRef.document(house).collection("players") }
+
+    /// Fields every treehouse room document has.
+    private func roomFields(kind: RoomKind, name: String, owner: String, view: String, order: Double) -> [String: Any] {
+        [
+            "kind": kind.rawValue,
+            "name": name,
+            "ownerID": owner,
+            "theme": view,
+            "gridCols": Treehouse.grid.cols,
+            "gridRows": Treehouse.grid.rows,
+            "wallRows": GameConfig.wallRows,
+            "loftRows": 0,
+            "order": order,
+        ]
+    }
+
+    /// Writes a room, then its starting furniture. (Two steps: the rules read the room
+    /// document to check the furniture, so it has to exist first.)
+    private func createRoom(_ ref: DocumentReference, fields: [String: Any], view: String) async throws {
+        try await ref.setData(fields)
+        let starters = Treehouse.starterItems(forView: view)
+        guard !starters.isEmpty else { return }
+        let batch = db.batch()
+        for var item in starters {
+            item["placedBy"] = uid
+            item["lastEditor"] = myName
+            item["updatedAt"] = FieldValue.serverTimestamp()
+            batch.setData(item, forDocument: ref.collection("items").document())
+        }
+        try await batch.commit()
+    }
+
+    private func createSharedRoom(_ shared: (id: String, view: String, name: String), order: Int, in code: String) async throws {
+        try await createRoom(roomsRef(code).document(shared.id),
+                             fields: roomFields(kind: .shared, name: shared.name, owner: "", view: shared.view, order: Double(order)),
+                             view: shared.view)
+    }
+
+    /// Owner only: houses made before the treehouse art only have the "living" room;
+    /// add the café and the reading nook once (the rules only let the owner create shared rooms).
+    private func ensureSharedRooms(in code: String) {
+        guard !checkedSharedRooms, roomsFromServer, let house, house.id == code, house.ownerID == uid else { return }
+        checkedSharedRooms = true
+        let existing = Set(allRooms.map(\.id))
+        let missing = GameConfig.sharedRooms.enumerated().filter { !existing.contains($0.element.id) }
+        guard !missing.isEmpty else { return }
+        Task {
+            do {
+                for (index, shared) in missing { try await createSharedRoom(shared, order: index, in: code) }
+            } catch {
+                handle(error)
+            }
+        }
+    }
 
     private func createMyBedroom(in code: String) async throws {
         let ref = roomsRef(code).document(GameConfig.bedroomID(for: uid))
         if try await ref.getDocument().exists { return }
-        try await ref.setData([
-            "kind": RoomKind.bedroom.rawValue,
-            "name": "Bedroom",
-            "ownerID": uid,
-            "theme": "bedroom",
-            "gridCols": GameConfig.bedroomGrid.cols,
-            "gridRows": GameConfig.bedroomGrid.rows,
-            "wallRows": GameConfig.wallGridRows,
-            "loftRows": GameConfig.loftRows,
-            "order": Date().timeIntervalSince1970,
-        ])
+        let view = try await freeBedroomView(in: code)
+        try await createRoom(ref, fields: roomFields(kind: .bedroom, name: "Bedroom", owner: uid, view: view,
+                                                     order: Date().timeIntervalSince1970),
+                             view: view)
+    }
+
+    /// The first bedroom picture (peach pod, cottage, basket nook) no current member is using,
+    /// so every player gets their own spot on the tree.
+    private func freeBedroomView(in code: String) async throws -> String {
+        let views = Treehouse.bedroomViews
+        let members = try await housesRef.document(code).getDocument().data()?["members"] as? [String] ?? []
+        let bedrooms = try await roomsRef(code).whereField("kind", isEqualTo: RoomKind.bedroom.rawValue).getDocuments()
+        let used = Set(bedrooms.documents.compactMap { doc -> String? in
+            let owner = doc.data()["ownerID"] as? String ?? ""
+            return owner != uid && members.contains(owner) ? doc.data()["theme"] as? String : nil
+        })
+        if let free = views.first(where: { !used.contains($0) }) { return free }
+        return views[(members.firstIndex(of: uid) ?? 0) % max(views.count, 1)]
     }
 
     nonisolated private static func parseHouse(id: String, _ d: [String: Any]) -> House {
         House(id: id,
-              name: d["name"] as? String ?? "Our House",
+              name: d["name"] as? String ?? "Maple Tree",
               ownerID: d["ownerID"] as? String ?? "",
               members: d["members"] as? [String] ?? [],
               memberNames: d["memberNames"] as? [String: String] ?? [:],
@@ -559,11 +700,12 @@ final class HouseStore: ObservableObject {
                     kind: kind,
                     ownerID: d["ownerID"] as? String ?? "",
                     name: d["name"] as? String ?? "Room",
-                    theme: d["theme"] as? String ?? "living",
-                    grid: GridSize(cols: d["gridCols"] as? Int ?? 8, rows: d["gridRows"] as? Int ?? 6),
-                    wallRows: d["wallRows"] as? Int ?? GameConfig.wallGridRows,
+                    theme: d["theme"] as? String ?? "",
+                    grid: GridSize(cols: d["gridCols"] as? Int ?? Treehouse.grid.cols, rows: d["gridRows"] as? Int ?? Treehouse.grid.rows),
+                    wallRows: d["wallRows"] as? Int ?? GameConfig.wallRows,
                     loftRows: d["loftRows"] as? Int ?? 0,
                     order: d["order"] as? Double ?? Double(d["order"] as? Int ?? 0),
+                    space: d["space"] as? String ?? "",
                     editors: d["editors"] as? [String] ?? [],
                     blocked: d["blocked"] as? [String] ?? [])
     }
@@ -576,6 +718,7 @@ final class HouseStore: ObservableObject {
                    col: d["col"] as? Int ?? 0,
                    row: d["row"] as? Int ?? 0,
                    rotation: d["rotation"] as? Int ?? 0,
+                   placedBy: d["placedBy"] as? String ?? "",
                    lastEditor: d["lastEditor"] as? String ?? "")
     }
 

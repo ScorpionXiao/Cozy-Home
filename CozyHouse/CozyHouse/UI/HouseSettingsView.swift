@@ -25,7 +25,7 @@ struct HouseSettingsView: View {
                         ShareLink("Send code to a teammate", item: "Join my Cozy House with code \(house.id)")
                         Button("Copy code") { UIPasteboard.general.string = house.id }
                     } footer: {
-                        Text("On the other phone, type this code under \"Join a house\". They get their own bedroom automatically.")
+                        Text("On the other phone, type this code under \"Join a house\". They get their own room on the tree automatically.")
                     }
 
                     Section("Players (\(house.members.count)/\(house.maxPlayers))") {
@@ -47,7 +47,7 @@ struct HouseSettingsView: View {
                         if store.isOwner {
                             Stepper("Max players: \(house.maxPlayers)",
                                     value: Binding(get: { house.maxPlayers }, set: { store.setMaxPlayers($0) }),
-                                    in: max(1, house.members.count)...GameConfig.maxPlayersLimit)
+                                    in: max(1, house.members.count)...max(GameConfig.maxPlayersLimit, house.members.count, house.maxPlayers))
                         }
                     }
 
@@ -124,7 +124,7 @@ struct HouseSettingsView: View {
             Text("Who can decorate \(store.displayName(of: room))")
         } footer: {
             Text(room.kind == .bedroom
-                 ? "Only you can decorate your bedroom unless you switch a player on here."
+                 ? "Only you can decorate your room unless you switch a player on here."
                  : "Everyone can decorate shared rooms unless you switch a player off here.")
         }
     }

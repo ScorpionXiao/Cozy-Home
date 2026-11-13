@@ -151,6 +151,16 @@ service cloud.firestore {
         }
       }
 
+      // One document per player: their coins and storage (furniture they own that isn't placed).
+      // Only you write your own. The house owner may delete them (needed to delete the whole house).
+      match /players/{playerId} {
+        allow read: if isCozyMember(houseId);
+        allow create, update: if isCozyMember(houseId) && playerId == request.auth.uid
+          && request.resource.data.coins is int && request.resource.data.coins >= 0
+          && request.resource.data.bag is map;
+        allow delete: if isCozyOwner(houseId) || (isCozyMember(houseId) && playerId == request.auth.uid);
+      }
+
       // One document per player: which room they're in. Only you write your own.
       match /presence/{playerId} {
         allow read: if isCozyMember(houseId);

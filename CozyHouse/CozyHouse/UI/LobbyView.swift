@@ -46,7 +46,7 @@ struct LobbyView: View {
                 } header: {
                     Text(store.myHouses.isEmpty ? "Join a house" : "Join another house")
                 } footer: {
-                    Text("You can be in several houses at once, whether you own one or not. You get a bedroom in each.")
+                    Text("You can be in several houses at once, whether you own one or not. You get your own room in each.")
                 }
 
                 Section {
@@ -62,7 +62,7 @@ struct LobbyView: View {
                 } header: {
                     Text("Start a new house")
                 } footer: {
-                    Text("You get a living room shared by everyone, plus your own bedroom. Every player who joins gets a bedroom too.")
+                    Text("You get a treehouse with a big deck, a café and a reading nook shared by everyone, plus your own room. Every player who joins gets a room too (3 players per tree).")
                 }
             }
             .navigationTitle(onDone == nil ? "Cozy House" : "My houses")

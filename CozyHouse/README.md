@@ -1,24 +1,29 @@
 # Cozy House: game foundation
 
-The real game project, built on what the Sync Test prototype proved. SwiftUI for menus, SpriteKit for the rooms, Firebase (anonymous Auth + Firestore) for multiplayer. Works with a free Apple Personal Team.
+The real game project. SwiftUI for menus, SpriteKit for the rooms, Firebase (anonymous Auth + Firestore) for multiplayer. Works with a free Apple Personal Team.
+
+**Art: Shannon's treehouse v3 design** (merged 13 Nov). All pictures are in `CozyHouse/Assets.xcassets/Treehouse`, and every number of the design (room cameras, furniture sizes and squares, Store aisles, starting furniture, where rooms sit on the tree) is read from `CozyHouse/Config/treehouse_catalog.json`, a copy of `TreehouseV3/catalog.json`. The playable web demo the game is modelled on is `TreehouseV3/class-demo-v3.html` (open it in a browser at phone size).
 
 What's in it:
 
-- **One shared house per group**, joined with a 6-letter code (same as the prototype).
-- **Living room** that everyone can decorate, plus **one bedroom per player**, created automatically when a player joins. Houses start at **2 players**; the owner can raise the limit (up to 8) in House settings, and every new player gets their own bedroom.
-- **Grid placement**: every room is a grid of cells. Items cover whole cells (a sofa is 3×1, a bed 2×3), snap to the grid while you drag, turn red where they don't fit, and can be rotated. Rugs are a separate layer, so furniture can stand on them.
+- **One shared treehouse per group**, joined with a 6-letter code.
+- **The tree is the home screen**: the storybook tree picture, scrolled to the bottom. Each room sits where it's painted; tap it (or its name plaque) to go in. Everyone in the house stands at the room they were last in (or at their own room while away).
+- **Shared rooms** everyone can decorate: **the big deck**, **the café** and **the reading nook**. **One room per player**, created automatically when they join: the **peach pod**, the **cottage** or the **basket nook** (whichever is free). 3 players per tree, because the tree has 3 personal rooms painted on it.
+- **Rooms are finished pictures** with furniture placed on top, each with its own camera fitted to the picture's floorboards, so furniture gets smaller toward the back exactly as in the demo.
+- **New rooms start furnished** with the design's starting furniture.
+- **Grid placement**: the floor is 7×8 squares of 0.5 m. Furniture covers whole squares (the loveseat is 4×2, the patchwork bed 2×3), snaps while you drag, and turns red where it doesn't fit. Rugs never block squares, so furniture stands on them. The café's counter row is blocked. Pictures, shelves and lights hang on the back wall. Pieces can be **flipped** left to right (the pictures are front views, so they don't turn).
+- **Store**: the Store tab slides up a sheet like the demo's: aisles on the left (Spaces, Beds, Sofas, Chairs, Tables, Storage, Kitchen, Lighting, Rugs, Plants, Decor), cards with prices on the right, and a buy bar. Every player starts with **2,000 coins** per house. Furniture you buy goes to **your storage**.
+- **Decorate**: the Decorate button in a room shows the floor squares and a short tray at the bottom with what's in your storage. Tap a tile to place it. Tap a piece in the room for **Flip** and **Put away** (back to the storage of whoever puts it away; furniture is never deleted).
+- **Spaces**: nine other kinds of room (Acorn Hideaway, Mushroom Lodge...) are sold in the Store. Once bought, switch your own room to one in Decorate → Space: its inside picture and its outside on the tree change, the furniture stays.
+- **Characters**: players are drawn as Sunny, Cardigan and Beanie (by join order), walking around the room; you're labelled "me".
 - **Live sync**: other players' changes appear within about a second. Last write wins.
-- **Permissions** enforced on the server: bedrooms only by their owner, living room by anyone, item positions must be inside the room.
-- **Decorating permissions**: in House settings (the code button), you choose which players may decorate your bedroom, and the house owner can switch players off for the shared rooms.
-- **Several houses**: you can be in many houses at once, owner or not. Tap the house name on the overview for "My houses": switch, join another with a code, or create one. The app reopens the house you were in last.
-- **Delete a house**: the owner can rename or delete the house in House settings. Deleting removes it for everyone.
-- **House overview**: the app opens on the whole house as a dollhouse cut-away (living room on the ground floor, bedrooms above, 2 per floor, more floors as players join). Each room shows a live mini picture of its furniture and who's inside. Tap a room to go in; "‹ Home" goes back.
-- **Stage view inside rooms (portrait)**: each room is a tall box seen from the front, like a shoebox: ceiling with beams, back wall, two side walls and a floor going back into the screen, all toward one vanishing point. Things lower on screen are closer, so they're drawn bigger and on top.
-- **Double-deck rooms**: every room has a loft along the back wall (3 rows deep) with a railing, reached by stairs on the left. Furniture can go on the floor (also under the loft) or up on the loft; drag it from one level to the other. The stairs block their floor cells.
-- **Wall grids**: the back wall and both side walls have a grid from floor to ceiling. Paintings, windows, clocks, shelves and posters snap to wall cells, can't overlap each other, and can be dragged from one wall to another.
-- **Screen layout from the team's mock-up**: "‹ Home" and the room name (with "Jo is away · 1d"-style status for bedrooms) on top, ‹ › arrows and dots to flip between rooms, and a bottom tab bar: Home, Decorate, Shop, Chores, Bento (the last three are placeholders for now). Grids and the item palette only show in **Decorate** mode.
-- **Placeholder art everywhere**, swapped for real art just by adding images with the right names (see "For the artists").
+- **Permissions** enforced on the server: personal rooms only by their owner (plus players they allow), shared rooms by anyone the house owner hasn't switched off.
+- **Several houses**: tap the tree's name sign for "My houses": switch, join another with a code, or create one.
+- **Delete a house**: the owner can rename or delete the house in House settings (the code button).
+- **Bottom tabs** from the demo: Store · Tree · Activities. Activities is empty for now, so there's no way to earn coins yet.
 - **Portrait only**, to match the design.
+
+**Firebase**: same Firebase project, same `GoogleService-Info.plist`, same anonymous sign-in, same `cozyHouses` data. **Publish `firestore.rules` again (Step 3)**: the Store added one block, `players/{uid}` (your coins and storage). Without it, buying shows "Permission denied". Houses made before the merge still open; the owner's app adds the café and reading nook to them automatically, but their old furniture doesn't exist in the new catalog, so **create a new house to test**.
 
 ---
 
@@ -54,22 +59,23 @@ Left sidebar → **Firestore** (under Project shortcuts, or Databases & Storage 
 
 | # | Player A | Player B | Expected |
 |---|---|---|---|
-| 1 | Set nickname, "Create a house" | | House overview: Living Room on the ground floor, My Bedroom + a dashed "Empty bedroom" slot above |
-| 2 | Tap the code button (top right) → Send or read the code | | |
-| 3 | | Set nickname, type code, Join | Both see Living Room + both bedrooms. The empty slot disappears (house full at 2) |
-| 4 | Tap Living Room | Tap Living Room | Tall room with ceiling, loft, railing and stairs. Each sees the other walking around. No grid yet |
-| 5 | Tap **Decorate** (bottom bar), tap Sofa | | Grids appear on floor, loft and walls. Sofa appears on the floor on both phones |
-| 6 | | Decorate, drag the sofa around, then up onto the loft | Snaps cell by cell; red where it doesn't fit (other furniture, the stairs). On the loft it's drawn in front of things under the loft and behind the railing |
-| 7 | Select the sofa → rotate | | Turns 90° on both; the white dot on top shows which way it faces |
-| 8 | Tap Painting, then Window | | They go on the back wall above the loft. Drag the window onto a side wall: it angles to match |
-| 9 | | Tap ›, go to A's Bedroom, tap Decorate | "Only A can decorate this room"; header shows where A is ("A is in Living Room" / "A is away · 5m") |
-| 10 | House settings → Max players 3 | | An empty bedroom slot appears; a 3rd device (another Simulator) can join and gets a bedroom on a new floor |
-| 11 | Tap Shop / Chores / Bento | | "Coming soon" sheet |
-| 12 | Code button → "Who can decorate My Bedroom" → switch B on | Go to A's Bedroom, tap Decorate | B can now decorate A's bedroom. Switch B off: B gets the "Only A can decorate" message again |
-| 13 | "Who can decorate Living Room" → switch B off | Living Room, tap Decorate | B can't decorate the living room until A switches them back on |
-| 14 | | Tap the house name → Create a house | B now owns a second house. Tap the house name again: both houses are listed, tap one to switch |
-| 15 | Tap the house name → join B's new code | | A is in two houses and can switch between them |
-| 16 | In A's own house: code button → Delete this house → confirm | | The house disappears for both; each lands in their other house (or the start screen) |
+| 1 | Set nickname, "Create a house" | | The tree: big deck, café, reading nook, "Your peach pod", and "Invite a friend" on the cottage and basket nook. You stand at your pod |
+| 2 | Tap the code button (top right) → send the code | | |
+| 3 | | Set nickname, type code, Join | B gets the cottage ("B's cottage" for A). One "Invite a friend" left |
+| 4 | Tap the big deck | Tap the big deck | The deck picture with its starting furniture. Each sees the other walking around |
+| 5 | Tap **Store** → Sofas → Loveseat → Buy. Close, tap **Decorate**, tap the loveseat tile | | Coins go from 2,000 to 1,700. Floor squares appear. The loveseat appears on both phones and leaves your tray |
+| 6 | | Decorate, drag the loveseat around | Snaps square by square; red where it overlaps furniture. Rugs don't block it |
+| 7 | Tap it → Flip | | Mirrored on both phones |
+| 8 | | Tap it → Put away | It leaves the room on both phones and is now in B's Decorate tray |
+| 8b | Buy Decor → Picture and Lighting → String lights, place them | | They hang on the back wall; drag them along the wall |
+| 8c | Store → Spaces → buy Acorn Hideaway. In your pod: Decorate → Space → Acorn Hideaway | | Your room's picture changes, furniture stays. On the tree your pod is now an acorn, for both players |
+| 9 | Go to the café, Decorate, drag a table to the back | | The counter row is blocked (red) |
+| 10 | | Go to A's peach pod, tap Decorate | "Only A can decorate this room"; header shows where A is |
+| 11 | Code button → "Who can decorate Your peach pod" → switch B on | Decorate again | B can now decorate A's pod |
+| 12 | | Back to the tree | Each player stands at the room they were last in |
+| 13 | Tap Activities | | "Coming soon" sheet |
+| 14 | | Tap the tree's name → Create a house | B owns a second house and can switch between them |
+| 15 | In A's house: code button → Delete this house | | The house disappears for both |
 
 Watch the data live in Firebase console → Firestore → Data → `cozyHouses`.
 
@@ -77,54 +83,49 @@ Watch the data live in Firebase console → Firestore → Data → `cozyHouses`.
 
 | You want to... | Edit |
 |---|---|
-| Add/change furniture (name, size in cells, color, bedroom-only) | `Config/ItemCatalog.swift` |
-| Change room grid size, max players, presence timing | `Config/GameConfig.swift` |
-| Change the camera, room height, loft height/depth, stairs | `stage...` values in `Config/GameConfig.swift`; the math is in `Game/StageProjection.swift` |
-| Change the overview layout (rooms per floor, roof, colors) | `UI/HouseOverviewView.swift` |
-| Change room colors / background names | `Config/RoomThemes.swift` |
-| Change what an item or player looks like | `Game/NodeFactory.swift` (only file that draws) |
-| Change dragging / selection behavior | `Game/RoomScene.swift` |
-| Change Firebase data or add features (gifts...) | `Sync/HouseStore.swift` + `firestore.rules` |
-| Restyle menus/buttons | `UI/` |
+| Furniture, prices, aisles, starting furniture, room cameras, tree spots | `Config/treehouse_catalog.json` (export a new one from Shannon's tools, or edit by hand) |
+| How the catalog is read (bedroom order, wall grid) | `Config/Treehouse.swift` |
+| Max players, shared rooms, presence timing | `Config/GameConfig.swift` |
+| The camera math | `Game/RoomCamera.swift` (same formulas as `TreehouseV3/README.md`) |
+| What a piece or player looks like | `Game/NodeFactory.swift` (only file that draws in rooms) |
+| Dragging / selection | `Game/RoomScene.swift` |
+| The tree home screen | `UI/HouseOverviewView.swift` |
+| Room screen, Decorate tray, tab bar | `UI/HouseView.swift` |
+| The Store sheet | `UI/StoreView.swift` |
+| Kinds of space (names, prices) | `Treehouse.kinds` in `Config/Treehouse.swift` |
+| Coins, storage, buying | "Store, coins and storage" in `Sync/HouseStore.swift` |
+| Firebase data or new features | `Sync/HouseStore.swift` + `firestore.rules` |
 
 How the files fit together: `HouseStore` (Firebase, the single source of truth) → `HouseView` builds a `RoomSnapshot` → `RoomScene.apply(snapshot)` draws it. When you drag, the scene calls back `onMove`, `HouseStore` writes to Firestore, and the change flows back down the same way for everyone.
 
 ## For the artists (send them this part)
 
-Rooms are tall portrait boxes seen from the front (see `ArtTemplates/example_room.png`). Art is optional: anything missing is drawn as a colored placeholder. Drop PNGs into `CozyHouse/Assets.xcassets` (in Xcode, drag onto the asset catalog; folders `Items`, `Rooms`, `Players` are there for tidiness) using **exactly** these names:
+See `TreehouseV3/README.md` for the design itself. New pictures go into `CozyHouse/Assets.xcassets/Treehouse` with the names from the catalog:
 
-| Image name | What | Size |
-|---|---|---|
-| `room_living`, `room_bedroom` | The empty room: ceiling, back wall, side walls, floor. **No loft, railing or stairs** | 1536×2112 px. Draw over `ArtTemplates/room_template.png` so the floor and loft line up with the grids |
-| `room_living_loft`, `room_bedroom_loft` | Only the loft floor and its front edge, transparent everywhere else | same canvas, 1536×2112 |
-| `room_living_railing`, `..._railing` | Only the loft railing | same canvas |
-| `room_living_stairs`, `..._stairs` | Only the stairs | same canvas |
-| `item_sofa`, `item_bed`, ... | Furniture seen from the front, standing, transparent background | Width = cells wide × 192 px (sofa: 3 cells = 576 px). Any height; the bottom edge of the image is where it touches the floor at its front |
-| `item_rug` | Flat items | Drawn stretched over the floor area, seen from above at an angle |
-| `item_painting`, `item_window`, `item_clock`, `item_wallshelf`, `item_poster` | Wall items, drawn flat and facing you | cells wide × 192 px by cells tall × 192 px (painting 2×1 = 384×192 px). On the side walls the game bends the same image into perspective |
-| `item_sofa_1`, `_2`, `_3` (optional) | The item turned 90°/180°/270° clockwise: seen from its left side, its back, its right side | Width = the turned footprint width × 192 px |
-| `player_avatar` | The other players' character, standing, facing the viewer | about 150 px wide |
-
-The loft, railing and stairs are separate images because furniture has to be able to stand in front of and behind them. Things get smaller toward the back automatically, so draw everything at front-row size. The full item list with ids and sizes is in `Config/ItemCatalog.swift`. If the camera numbers in `GameConfig` change, the template must be re-generated (ask the programmer).
+- Room pictures (`c2bg_*`) are 1024×1536, drawn on the same framing as the existing rooms so the floor squares line up.
+- Furniture (`c2_*`, `c2s_*`) is a front view on a transparent background. Its real width in metres goes in the catalog (`w`); the height follows the picture.
+- A new piece = a new picture + a new entry in `pieces` (and in an aisle). A new room = a new picture + a `views` entry.
+- The tree (`c2bg_tree_mixed`) has 3 personal rooms painted on it. A 4th player needs a 4th pod painted on the tree plus a `tree.spots` entry; then raise `maxPlayersLimit` in `GameConfig`.
 
 ## Data model (Firestore)
 
 ```
-cozyHouses/{CODE}                         name, ownerID, members:[uid], memberNames:{uid:name}, maxPlayers
-cozyHouses/{CODE}/rooms/living            kind:"shared", name, theme, gridCols, gridRows, wallRows, loftRows, order, blocked:[uid]
-cozyHouses/{CODE}/rooms/bedroom_{uid}     kind:"bedroom", ownerID, theme, gridCols, gridRows, wallRows, loftRows, order, editors:[uid]
-cozyHouses/{CODE}/rooms/{room}/items/{id} type, surface(floor/loft/back/left/right), col, row, rotation(0-3), placedBy, lastEditor, updatedAt
-cozyHouses/{CODE}/presence/{uid}          name, roomID, activity, updatedAt   (heartbeat every 60 s)
+cozyHouses/{CODE}                           name, ownerID, members:[uid], memberNames:{uid:name}, maxPlayers
+cozyHouses/{CODE}/rooms/living|cafe|nook    kind:"shared", name, theme, gridCols:7, gridRows:8, wallRows:20, loftRows:0, order, blocked:[uid]
+cozyHouses/{CODE}/rooms/bedroom_{uid}       kind:"bedroom", ownerID, theme, gridCols:7, gridRows:8, wallRows:20, loftRows:0, order, editors:[uid]
+cozyHouses/{CODE}/rooms/{room}/items/{id}   type, surface(floor/back), col, row, rotation(0/1), placedBy, lastEditor, updatedAt
+cozyHouses/{CODE}/presence/{uid}            name, roomID, activity, updatedAt   (heartbeat every 60 s)
+cozyHouses/{CODE}/players/{uid}             coins, bag:{pieceID: count, "k_<kind>": 1}   (your coins and storage)
 ```
 
-`col,row` is the item's top-left cell on its surface. Floor: row 0 is against the back wall. Walls: row 0 is the top row; on side walls col 0 is the back corner. Loft: same as the floor, rows 0..loftRows-1 from the back wall. Rooms also store `wallRows` (11) and `loftRows` (3). `editors` = extra players allowed to decorate a bedroom; `blocked` = players not allowed to decorate a shared room. A player who leaves keeps their bedroom in the database (hidden), so it comes back if they rejoin.
+Bedrooms may also have `space` (a kind id like `acorn`) once their owner switched kinds.
+
+`theme` is the room's picture: `deck`, `cafe`, `hollow` (reading nook), `pod`, `cottage`, `basket`. `type` is a piece id from the catalog (`sofa_green`, `st_rug_ring`...). Floor: `col,row` is the front-left square, row 0 at the front. Back wall: `col` across (0.5 m steps), `row` down from 5.4 m in 0.25 m steps. `rotation` 1 = flipped. The field names are the same as before the merge, so the published rules still apply.
 
 ## Ready for later
 
-- **Smarter NPCs**: `presence` already has `roomID` and `activity`. Write more there (e.g. "watering plants" + a target item id) and make `RoomScene.wander` walk to that item instead of a random cell.
-- **More shared rooms** (kitchen, garden): any room with `kind: "shared"` is co-op automatically. Create it like the living room in `HouseStore.createHouse` (owner only, per the rules).
-- **Gifts**: add `cozyHouses/{CODE}/gifts` docs (`from`, `toUID`, `type`) and a rule that lets any member create one; the receiver places it in their bedroom.
-- **Wallpaper/floor choice per bedroom**: rooms already store a `theme`; add themes to `RoomThemes.swift` and a picker that updates the room's `theme` field (the rules allow it).
+- **Earning coins**: Activities (chores, leaf piles, bentos in the demo) should add to `coins` in `players/{uid}`.
+- **Activities / traces**: show what friends did while you were away. `lastEditor` and `updatedAt` on items, and `presence`, are a start.
 
 ## Troubleshooting
 

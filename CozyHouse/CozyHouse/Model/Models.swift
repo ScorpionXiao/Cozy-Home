@@ -5,13 +5,17 @@ import Foundation
 // Firestore layout (see HouseStore.swift for the code that reads/writes it):
 //
 //   cozyHouses/{CODE}                         name, ownerID, members:[uid], memberNames:{uid:name}, maxPlayers
-//   cozyHouses/{CODE}/rooms/living            kind:"shared",  theme, gridCols, gridRows, wallRows, loftRows, blocked:[uid]
+//   cozyHouses/{CODE}/rooms/living|cafe|nook  kind:"shared",  name, theme, gridCols, gridRows, wallRows, loftRows, blocked:[uid]
 //   cozyHouses/{CODE}/rooms/bedroom_{uid}     kind:"bedroom", ownerID, theme, gridCols, gridRows, wallRows, loftRows, editors:[uid]
 //   cozyHouses/{CODE}/rooms/{room}/items/{id} type, surface, col, row, rotation, placedBy, lastEditor, updatedAt
+//
+// `theme` holds which treehouse room picture the room uses ("deck", "cafe", "hollow", "pod",
+// "cottage", "basket"; see Treehouse.swift). Items: `rotation` 0 = as drawn, 1 = flipped left to right.
 //   cozyHouses/{CODE}/presence/{uid}          name, roomID, activity, updatedAt
+//   cozyHouses/{CODE}/players/{uid}           coins, bag:{pieceID: count}   (your coins and storage, see Wallet)
 
 enum RoomKind: String {
-    case shared     // co-op: every member can edit (the living room; later kitchen, garden...)
+    case shared     // co-op: every member can edit (the big deck, the café, the reading nook)
     case bedroom    // personal: only the owner edits, others can visit
 }
 
@@ -33,11 +37,12 @@ struct Room: Identifiable, Equatable {
     var kind: RoomKind
     var ownerID: String                 // bedroom owner ("" for shared rooms)
     var name: String                    // only used for shared rooms; bedrooms are named after the owner
-    var theme: String
-    var grid: GridSize                  // floor grid
-    var wallRows: Int                   // height of the wall grids, in cells
-    var loftRows: Int                   // depth of the upper deck (0 = none)
+    var theme: String                   // treehouse room picture (see Treehouse.viewID)
+    var grid: GridSize                  // floor grid (7 x 8 squares of 0.5 m)
+    var wallRows: Int                   // rows of the back-wall grid for hanging things
+    var loftRows: Int                   // unused by the treehouse rooms (always 0); kept for old rooms
     var order: Double                   // sort order in the room tabs
+    var space: String = ""              // bedrooms: the "kind of space" its owner switched to ("" = as painted)
     var editors: [String] = []          // bedrooms: other players the owner let decorate
     var blocked: [String] = []          // shared rooms: players the house owner took decorating away from
 
@@ -52,10 +57,9 @@ struct Room: Identifiable, Equatable {
 }
 
 /// Where in a room an item sits. Each surface has its own grid.
-///   floor: lower deck, cols x rows, col 0 = left, row 0 = against the back wall
-///   loft:  upper deck along the back wall, cols x loftRows, same directions as the floor
-///   back:  wall facing you, cols x wallRows, col 0 = left, row 0 = top (at the ceiling)
-///   left / right: side walls, rows x wallRows, col 0 = back corner (grows toward you), row 0 = top
+///   floor: cols x rows, col 0 = left, row 0 = the FRONT row (nearest you), rows grow toward the back
+///   back:  wall facing you, cols x wallRows, col 0 = left, row 0 = top
+///   loft / left / right: only in rooms made by the old stage version; not drawn any more
 enum Surface: String, CaseIterable {
     case floor, loft, back, left, right
 
@@ -63,7 +67,7 @@ enum Surface: String, CaseIterable {
 }
 
 /// One piece of furniture placed in a room.
-/// (col, row) is the TOP-LEFT cell it covers on its surface's grid.
+/// (col, row) is the front-left square it covers (wall pieces: the spot they hang at).
 struct PlacedItem: Identifiable, Equatable {
     let id: String
     var roomID: String
@@ -71,17 +75,27 @@ struct PlacedItem: Identifiable, Equatable {
     var surface: Surface
     var col: Int
     var row: Int
-    var rotation: Int                   // 0...3, quarter turns clockwise
+    var rotation: Int                   // 0 = as drawn, 1 = flipped left to right (Firestore field name kept)
+    var placedBy: String = ""           // player id of whoever put it in the room
     var lastEditor: String
 
     var definition: ItemDefinition { ItemCatalog.item(type) ?? ItemCatalog.unknown }
 
-    /// Cells covered, taking rotation into account (90°/270° swap width and height).
-    var footprint: GridSize { Self.footprint(of: definition, rotation: rotation) }
+    var isFlipped: Bool { rotation % 2 == 1 }
 
-    static func footprint(of def: ItemDefinition, rotation: Int) -> GridSize {
-        rotation % 2 == 0 ? def.footprint : GridSize(cols: def.footprint.rows, rows: def.footprint.cols)
-    }
+    /// Squares covered. Flipping doesn't change them (the pictures are front views).
+    var footprint: GridSize { definition.footprint }
+}
+
+/// A player's coins and storage in one house (cozyHouses/{CODE}/players/{uid}).
+/// `bag` = furniture you own that isn't in a room (piece id -> how many), plus "k_<kind>" for
+/// kinds of space you bought. Buying puts a piece in the bag, placing it takes it out,
+/// "Put away" puts it back. Nothing is ever deleted.
+struct Wallet: Equatable {
+    var coins: Int
+    var bag: [String: Int] = [:]
+
+    func count(_ key: String) -> Int { bag[key] ?? 0 }
 }
 
 /// "Where is everybody?" One document per player. Used to show other players
