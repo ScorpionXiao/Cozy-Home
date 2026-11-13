@@ -1,0 +1,1506 @@
+{
+ "grid": {
+  "x0": -1.75,
+  "z0": -0.75,
+  "cols": 7,
+  "rows": 8,
+  "g": 0.5,
+  "inset": 0.1,
+  "wallZ": 3.2,
+  "wallX": 2.1,
+  "hangY": 2.78,
+  "sceneW": 1024,
+  "sceneH": 1790
+ },
+ "views": {
+  "pod": {
+   "img": "c2bg_in_pod",
+   "zoom": 1.12,
+   "cx": 512,
+   "cy": 369.4,
+   "u": 268.6,
+   "cam": 7.167,
+   "camY": 4.072,
+   "blocked": []
+  },
+  "cottage": {
+   "img": "c2bg_room_lisa",
+   "zoom": 1.12,
+   "cx": 512,
+   "cy": 369.4,
+   "u": 268.6,
+   "cam": 7.167,
+   "camY": 4.072,
+   "blocked": []
+  },
+  "basket": {
+   "img": "c2bg_in_basket",
+   "zoom": 1.12,
+   "cx": 512,
+   "cy": 369.4,
+   "u": 268.6,
+   "cam": 7.167,
+   "camY": 4.072,
+   "blocked": []
+  },
+  "deck": {
+   "img": "c2bg_nook_flat",
+   "zoom": 1,
+   "cx": 512,
+   "cy": 329.8,
+   "u": 239.82,
+   "cam": 7.167,
+   "camY": 4.072,
+   "blocked": []
+  },
+  "cafe": {
+   "img": "c2bg_in_cafe",
+   "zoom": 1.12,
+   "cx": 512,
+   "cy": 369.4,
+   "u": 268.6,
+   "cam": 7.167,
+   "camY": 4.072,
+   "blocked": [
+    "0,7",
+    "1,7",
+    "2,7",
+    "3,7",
+    "4,7",
+    "5,7",
+    "6,7"
+   ]
+  },
+  "hollow": {
+   "img": "c2bg_in_hollow",
+   "zoom": 1.12,
+   "cx": 512,
+   "cy": 369.4,
+   "u": 268.6,
+   "cam": 7.167,
+   "camY": 4.072,
+   "blocked": []
+  }
+ },
+ "rooms": [
+  {
+   "id": "home1",
+   "view": "pod",
+   "shared": false,
+   "label": "peach pod"
+  },
+  {
+   "id": "home2",
+   "view": "cottage",
+   "shared": false,
+   "label": "cottage"
+  },
+  {
+   "id": "home3",
+   "view": "basket",
+   "shared": false,
+   "label": "basket nook"
+  },
+  {
+   "id": "deck",
+   "view": "deck",
+   "shared": true,
+   "label": "The big deck"
+  },
+  {
+   "id": "cafe",
+   "view": "cafe",
+   "shared": true,
+   "label": "The café"
+  },
+  {
+   "id": "nook",
+   "view": "hollow",
+   "shared": true,
+   "label": "The reading nook"
+  }
+ ],
+ "tree": {
+  "img": "c2bg_tree_mixed",
+  "w": 1024,
+  "h": 2685,
+  "spots": {
+   "home1": {
+    "r": [
+     570,
+     1700,
+     960,
+     2050
+    ],
+    "p": [
+     773,
+     2071
+    ],
+    "s": [
+     [
+      700,
+      2025
+     ],
+     [
+      860,
+      2025
+     ]
+    ],
+    "k": 1
+   },
+   "home2": {
+    "r": [
+     50,
+     1430,
+     480,
+     1850
+    ],
+    "p": [
+     240,
+     1873
+    ],
+    "s": [
+     [
+      330,
+      1832
+     ],
+     [
+      420,
+      1834
+     ]
+    ],
+    "k": 1
+   },
+   "home3": {
+    "r": [
+     580,
+     1000,
+     960,
+     1300
+    ],
+    "p": [
+     752,
+     1299
+    ],
+    "s": [
+     [
+      740,
+      1238
+     ],
+     [
+      850,
+      1238
+     ]
+    ],
+    "k": 0.8
+   },
+   "deck": {
+    "r": [
+     50,
+     2040,
+     580,
+     2350
+    ],
+    "p": [
+     261,
+     2353
+    ],
+    "s": [
+     [
+      470,
+      2300
+     ],
+     [
+      330,
+      2305
+     ]
+    ],
+    "k": 1
+   },
+   "cafe": {
+    "r": [
+     340,
+     240,
+     920,
+     610
+    ],
+    "p": [
+     626,
+     599
+    ],
+    "s": [
+     [
+      810,
+      566
+     ],
+     [
+      560,
+      566
+     ]
+    ],
+    "k": 1
+   },
+   "nook": {
+    "r": [
+     50,
+     600,
+     400,
+     990
+    ],
+    "p": [
+     209,
+     1017
+    ],
+    "s": [
+     [
+      175,
+      975
+     ],
+     [
+      300,
+      975
+     ]
+    ],
+    "k": 1
+   }
+  }
+ },
+ "looks": [
+  {
+   "id": "c2_you",
+   "name": "Sunny",
+   "w": 0.6,
+   "iw": 436,
+   "ih": 600
+  },
+  {
+   "id": "c2_lisa",
+   "name": "Cardigan",
+   "w": 0.62,
+   "iw": 486,
+   "ih": 598
+  },
+  {
+   "id": "c2_jo",
+   "name": "Beanie",
+   "w": 0.62,
+   "iw": 433,
+   "ih": 600
+  }
+ ],
+ "colors": [
+  "#D9A834",
+  "#E07A5F",
+  "#5B7FA6",
+  "#7FA36B",
+  "#B07AC0"
+ ],
+ "startCoins": 2000,
+ "maxPlayers": 3,
+ "pieces": {
+  "bed_single": {
+   "name": "Patchwork bed",
+   "kind": "floor",
+   "price": 320,
+   "w": 1.1,
+   "img": "c2_bed",
+   "iw": 302,
+   "ih": 357,
+   "cols": 2,
+   "rows": 3
+  },
+  "bed_double": {
+   "name": "Double bed",
+   "kind": "floor",
+   "price": 380,
+   "w": 1.5,
+   "img": "c2_bed_double",
+   "iw": 437,
+   "ih": 355,
+   "cols": 3,
+   "rows": 3
+  },
+  "s_bunk": {
+   "name": "Patchwork bunk",
+   "kind": "floor",
+   "price": 420,
+   "w": 1.2,
+   "img": "c2_bunk",
+   "iw": 416,
+   "ih": 396,
+   "cols": 3,
+   "rows": 2
+  },
+  "s_cabana": {
+   "name": "Reading tent",
+   "kind": "floor",
+   "price": 280,
+   "w": 1.2,
+   "img": "c2_tent",
+   "iw": 437,
+   "ih": 425,
+   "cols": 3,
+   "rows": 2
+  },
+  "st_bed_blue": {
+   "name": "Blue double bed",
+   "kind": "floor",
+   "price": 380,
+   "w": 1.5,
+   "img": "c2s_bed_blue",
+   "iw": 600,
+   "ih": 462,
+   "cols": 3,
+   "rows": 3
+  },
+  "st_bed_coral": {
+   "name": "Coral quilt bed",
+   "kind": "floor",
+   "price": 320,
+   "w": 1.15,
+   "img": "c2s_bed_coral",
+   "iw": 600,
+   "ih": 544,
+   "cols": 2,
+   "rows": 3
+  },
+  "st_tatami": {
+   "name": "Tatami bed",
+   "kind": "floor",
+   "price": 360,
+   "w": 1.5,
+   "img": "c2s_tatami",
+   "iw": 600,
+   "ih": 500,
+   "cols": 3,
+   "rows": 3
+  },
+  "st_bunk": {
+   "name": "Bunk bed",
+   "kind": "floor",
+   "price": 420,
+   "w": 1.25,
+   "img": "c2s_bunk",
+   "iw": 600,
+   "ih": 506,
+   "cols": 3,
+   "rows": 2
+  },
+  "nightstand": {
+   "name": "Nightstand",
+   "kind": "floor",
+   "price": 90,
+   "w": 0.5,
+   "img": "c2_nightstand",
+   "iw": 220,
+   "ih": 369,
+   "cols": 1,
+   "rows": 1
+  },
+  "desk": {
+   "name": "Little desk",
+   "kind": "floor",
+   "price": 180,
+   "w": 1.05,
+   "img": "c2_desk",
+   "iw": 428,
+   "ih": 286,
+   "cols": 2,
+   "rows": 1
+  },
+  "st_desk": {
+   "name": "Writing desk",
+   "kind": "floor",
+   "price": 180,
+   "w": 1.1,
+   "img": "c2s_desk",
+   "iw": 600,
+   "ih": 360,
+   "cols": 2,
+   "rows": 1
+  },
+  "chair": {
+   "name": "Chair",
+   "kind": "floor",
+   "price": 60,
+   "w": 0.48,
+   "img": "c2_chair",
+   "iw": 230,
+   "ih": 340,
+   "cols": 1,
+   "rows": 1
+  },
+  "s_beanbag": {
+   "name": "Bean bag",
+   "kind": "floor",
+   "price": 120,
+   "w": 0.72,
+   "img": "c2_beanbag",
+   "iw": 358,
+   "ih": 334,
+   "cols": 2,
+   "rows": 2
+  },
+  "st_chair_cafe": {
+   "name": "Café chair",
+   "kind": "floor",
+   "price": 60,
+   "w": 0.45,
+   "img": "c2s_chair_cafe",
+   "iw": 326,
+   "ih": 600,
+   "cols": 1,
+   "rows": 1
+  },
+  "sofa_green": {
+   "name": "Loveseat",
+   "kind": "floor",
+   "price": 300,
+   "w": 1.55,
+   "img": "c2_sofa",
+   "iw": 472,
+   "ih": 328,
+   "cols": 4,
+   "rows": 2
+  },
+  "s_armchair": {
+   "name": "Armchair",
+   "kind": "floor",
+   "price": 300,
+   "w": 0.85,
+   "img": "c2_armchair",
+   "iw": 357,
+   "ih": 340,
+   "cols": 2,
+   "rows": 2
+  },
+  "st_sofa_teal": {
+   "name": "Teal sofa",
+   "kind": "floor",
+   "price": 300,
+   "w": 1.7,
+   "img": "c2s_sofa_teal",
+   "iw": 600,
+   "ih": 356,
+   "cols": 4,
+   "rows": 2
+  },
+  "st_sofa_rust": {
+   "name": "Rust sofa",
+   "kind": "floor",
+   "price": 300,
+   "w": 1.7,
+   "img": "c2s_sofa_rust",
+   "iw": 600,
+   "ih": 327,
+   "cols": 4,
+   "rows": 2
+  },
+  "coffeetable": {
+   "name": "Round coffee table",
+   "kind": "floor",
+   "price": 120,
+   "w": 0.8,
+   "img": "c2_coffeetable",
+   "iw": 387,
+   "ih": 218,
+   "cols": 2,
+   "rows": 1
+  },
+  "s_basket": {
+   "name": "Blanket basket",
+   "kind": "floor",
+   "price": 70,
+   "w": 0.62,
+   "img": "c2_basket",
+   "iw": 342,
+   "ih": 289,
+   "cols": 1,
+   "rows": 1
+  },
+  "st_coffeetable": {
+   "name": "Oval coffee table",
+   "kind": "floor",
+   "price": 120,
+   "w": 1,
+   "img": "c2s_coffeetable",
+   "iw": 600,
+   "ih": 317,
+   "cols": 2,
+   "rows": 1
+  },
+  "floorlamp": {
+   "name": "Floor lamp",
+   "kind": "floor",
+   "price": 110,
+   "w": 0.5,
+   "img": "c2_floorlamp",
+   "iw": 206,
+   "ih": 428,
+   "cols": 1,
+   "rows": 1
+  },
+  "st_lamp_ochre": {
+   "name": "Pleated floor lamp",
+   "kind": "floor",
+   "price": 110,
+   "w": 0.55,
+   "img": "c2s_lamp_ochre",
+   "iw": 241,
+   "ih": 600,
+   "cols": 1,
+   "rows": 1
+  },
+  "monstera": {
+   "name": "Cream-pot monstera",
+   "kind": "floor",
+   "price": 60,
+   "w": 0.72,
+   "img": "c2_monstera",
+   "iw": 326,
+   "ih": 457,
+   "cols": 1,
+   "rows": 1
+  },
+  "s_snake": {
+   "name": "Teal-pot snake plant",
+   "kind": "floor",
+   "price": 50,
+   "w": 0.42,
+   "img": "c2_snake",
+   "iw": 253,
+   "ih": 468,
+   "cols": 1,
+   "rows": 1
+  },
+  "st_monstera": {
+   "name": "Monstera",
+   "kind": "floor",
+   "price": 60,
+   "w": 0.7,
+   "img": "c2s_monstera",
+   "iw": 464,
+   "ih": 600,
+   "cols": 1,
+   "rows": 1
+  },
+  "st_snake": {
+   "name": "Snake plant",
+   "kind": "floor",
+   "price": 50,
+   "w": 0.4,
+   "img": "c2s_snake",
+   "iw": 280,
+   "ih": 600,
+   "cols": 1,
+   "rows": 1
+  },
+  "st_pothos": {
+   "name": "Pothos stand",
+   "kind": "floor",
+   "price": 70,
+   "w": 0.6,
+   "img": "c2s_pothos",
+   "iw": 489,
+   "ih": 600,
+   "cols": 1,
+   "rows": 1
+  },
+  "dining_a": {
+   "name": "Table + stools",
+   "kind": "floor",
+   "price": 220,
+   "w": 1.45,
+   "img": "c2_dining",
+   "iw": 438,
+   "ih": 341,
+   "cols": 3,
+   "rows": 2
+  },
+  "fridge": {
+   "name": "Retro fridge",
+   "kind": "floor",
+   "price": 260,
+   "w": 0.7,
+   "img": "c2_fridge",
+   "iw": 266,
+   "ih": 430,
+   "cols": 2,
+   "rows": 1
+  },
+  "st_fridge": {
+   "name": "Fridge",
+   "kind": "floor",
+   "price": 260,
+   "w": 0.7,
+   "img": "c2s_fridge",
+   "iw": 337,
+   "ih": 600,
+   "cols": 2,
+   "rows": 1
+  },
+  "sink": {
+   "name": "Sage sink",
+   "kind": "floor",
+   "price": 220,
+   "w": 1,
+   "img": "c2_sink",
+   "iw": 389,
+   "ih": 410,
+   "cols": 2,
+   "rows": 1
+  },
+  "s_cooker": {
+   "name": "Cream stove",
+   "kind": "floor",
+   "price": 240,
+   "w": 0.8,
+   "img": "c2_stove",
+   "iw": 382,
+   "ih": 444,
+   "cols": 2,
+   "rows": 1
+  },
+  "st_sink": {
+   "name": "Sink cabinet",
+   "kind": "floor",
+   "price": 220,
+   "w": 1,
+   "img": "c2s_sink",
+   "iw": 600,
+   "ih": 592,
+   "cols": 2,
+   "rows": 1
+  },
+  "st_stove": {
+   "name": "Stove",
+   "kind": "floor",
+   "price": 240,
+   "w": 0.75,
+   "img": "c2s_stove",
+   "iw": 465,
+   "ih": 600,
+   "cols": 2,
+   "rows": 1
+  },
+  "rug": {
+   "name": "Oval rug",
+   "kind": "rug",
+   "price": 110,
+   "w": 1.8,
+   "img": "c2_rug_oval",
+   "iw": 653,
+   "ih": 272,
+   "cols": 4,
+   "rows": 2
+  },
+  "rug_cream": {
+   "name": "Cream rug",
+   "kind": "rug",
+   "price": 110,
+   "w": 1.9,
+   "img": "c2_rug_cream",
+   "iw": 700,
+   "ih": 272,
+   "cols": 4,
+   "rows": 2
+  },
+  "st_rug_woven": {
+   "name": "Woven rug",
+   "kind": "rug",
+   "price": 110,
+   "w": 1.9,
+   "img": "c2s_rug_woven",
+   "iw": 600,
+   "ih": 219,
+   "cols": 4,
+   "rows": 2
+  },
+  "st_rug_ring": {
+   "name": "Ring rug",
+   "kind": "rug",
+   "price": 110,
+   "w": 1.4,
+   "img": "c2s_rug_ring",
+   "iw": 600,
+   "ih": 467,
+   "cols": 3,
+   "rows": 2
+  },
+  "st_rug_check": {
+   "name": "Checked rug",
+   "kind": "rug",
+   "price": 110,
+   "w": 1.9,
+   "img": "c2s_rug_check",
+   "iw": 600,
+   "ih": 224,
+   "cols": 4,
+   "rows": 2
+  },
+  "bookcase": {
+   "name": "Bookcase",
+   "kind": "floor",
+   "price": 200,
+   "w": 0.72,
+   "img": "c2_bookcase",
+   "iw": 308,
+   "ih": 544,
+   "cols": 2,
+   "rows": 1
+  },
+  "st_bookshelf": {
+   "name": "Bookshelf",
+   "kind": "floor",
+   "price": 200,
+   "w": 1,
+   "img": "c2s_bookshelf",
+   "iw": 600,
+   "ih": 530,
+   "cols": 2,
+   "rows": 1
+  },
+  "easel": {
+   "name": "Easel",
+   "kind": "floor",
+   "price": 130,
+   "w": 0.8,
+   "img": "c2_easel",
+   "iw": 379,
+   "ih": 315,
+   "cols": 2,
+   "rows": 1
+  },
+  "cushion": {
+   "name": "Floor cushion",
+   "kind": "floor",
+   "price": 40,
+   "w": 0.62,
+   "img": "c2_cushion",
+   "iw": 374,
+   "ih": 202,
+   "cols": 1,
+   "rows": 1
+  },
+  "frame": {
+   "name": "Sun picture",
+   "kind": "wall",
+   "price": 60,
+   "w": 0.62,
+   "img": "c2_frame",
+   "iw": 357,
+   "ih": 362,
+   "cols": 0,
+   "rows": 0
+  },
+  "s_hanging": {
+   "name": "Sun hanging",
+   "kind": "wall",
+   "price": 60,
+   "w": 0.6,
+   "img": "c2_hanging",
+   "iw": 340,
+   "ih": 437,
+   "cols": 0,
+   "rows": 0
+  },
+  "shelf": {
+   "name": "Wall shelf",
+   "kind": "wall",
+   "price": 80,
+   "w": 0.95,
+   "img": "c2_shelf",
+   "iw": 435,
+   "ih": 371,
+   "cols": 0,
+   "rows": 0
+  },
+  "s_pothos": {
+   "name": "Hanging pothos",
+   "kind": "wall",
+   "price": 70,
+   "w": 0.55,
+   "img": "c2_pothos",
+   "iw": 303,
+   "ih": 452,
+   "cols": 0,
+   "rows": 0
+  },
+  "lights": {
+   "name": "String lights",
+   "kind": "wall",
+   "price": 90,
+   "w": 2.8,
+   "img": "c2_lights",
+   "iw": 1100,
+   "ih": 190,
+   "cols": 0,
+   "rows": 0
+  },
+  "s_lantern": {
+   "name": "Lantern",
+   "kind": "wall",
+   "price": 50,
+   "w": 0.32,
+   "img": "c2_lantern",
+   "iw": 205,
+   "ih": 430,
+   "cols": 0,
+   "rows": 0
+  },
+  "st_armchair_coral": {
+   "name": "Coral armchair",
+   "kind": "floor",
+   "price": 180,
+   "w": 0.85,
+   "img": "c2s_armchair_coral",
+   "iw": 600,
+   "ih": 529,
+   "cols": 2,
+   "rows": 2
+  },
+  "st_armchair_sage": {
+   "name": "Sage armchair",
+   "kind": "floor",
+   "price": 180,
+   "w": 0.85,
+   "img": "c2s_armchair_sage",
+   "iw": 600,
+   "ih": 524,
+   "cols": 2,
+   "rows": 2
+  },
+  "st_armchair_blue": {
+   "name": "Blue armchair",
+   "kind": "floor",
+   "price": 180,
+   "w": 0.8,
+   "img": "c2s_armchair_blue",
+   "iw": 494,
+   "ih": 600,
+   "cols": 2,
+   "rows": 2
+  },
+  "st_beanbag_blue": {
+   "name": "Blue bean bag",
+   "kind": "floor",
+   "price": 120,
+   "w": 0.8,
+   "img": "c2s_beanbag_blue",
+   "iw": 600,
+   "ih": 513,
+   "cols": 2,
+   "rows": 2
+  },
+  "st_beanbag_mustard": {
+   "name": "Mustard bean bag",
+   "kind": "floor",
+   "price": 120,
+   "w": 0.75,
+   "img": "c2s_beanbag_mustard",
+   "iw": 586,
+   "ih": 600,
+   "cols": 2,
+   "rows": 2
+  },
+  "st_lamp_dome": {
+   "name": "Dome lamp",
+   "kind": "floor",
+   "price": 80,
+   "w": 0.45,
+   "img": "c2s_lamp_dome",
+   "iw": 474,
+   "ih": 600,
+   "cols": 1,
+   "rows": 1
+  },
+  "st_lamp_teal": {
+   "name": "Reading lamp",
+   "kind": "floor",
+   "price": 80,
+   "w": 0.45,
+   "img": "c2s_lamp_teal",
+   "iw": 417,
+   "ih": 600,
+   "cols": 1,
+   "rows": 1
+  },
+  "st_cupboard": {
+   "name": "Cupboard",
+   "kind": "floor",
+   "price": 190,
+   "w": 0.85,
+   "img": "c2s_cupboard",
+   "iw": 435,
+   "ih": 600,
+   "cols": 2,
+   "rows": 1
+  },
+  "st_counter": {
+   "name": "Café counter",
+   "kind": "floor",
+   "price": 380,
+   "w": 1.9,
+   "img": "c2s_counter",
+   "iw": 600,
+   "ih": 334,
+   "cols": 4,
+   "rows": 1
+  },
+  "st_cafetable": {
+   "name": "Café table",
+   "kind": "floor",
+   "price": 140,
+   "w": 0.75,
+   "img": "c2s_cafetable",
+   "iw": 600,
+   "ih": 550,
+   "cols": 2,
+   "rows": 2
+  },
+  "st_fountain": {
+   "name": "Fountain",
+   "kind": "floor",
+   "price": 420,
+   "w": 0.9,
+   "img": "c2s_fountain",
+   "iw": 476,
+   "ih": 600,
+   "cols": 2,
+   "rows": 2
+  },
+  "st_aquarium": {
+   "name": "Aquarium",
+   "kind": "floor",
+   "price": 360,
+   "w": 0.9,
+   "img": "c2s_aquarium",
+   "iw": 568,
+   "ih": 600,
+   "cols": 2,
+   "rows": 1
+  }
+ },
+ "aisles": [
+  {
+   "name": "Beds",
+   "icon": "st_bed_coral",
+   "pieces": [
+    "bed_single",
+    "bed_double",
+    "s_bunk",
+    "st_bed_blue",
+    "st_bed_coral",
+    "st_tatami",
+    "st_bunk"
+   ]
+  },
+  {
+   "name": "Sofas",
+   "icon": "st_sofa_teal",
+   "pieces": [
+    "sofa_green",
+    "st_sofa_teal",
+    "st_sofa_rust"
+   ]
+  },
+  {
+   "name": "Chairs",
+   "icon": "st_armchair_sage",
+   "pieces": [
+    "chair",
+    "s_beanbag",
+    "st_chair_cafe",
+    "s_armchair",
+    "cushion",
+    "st_armchair_coral",
+    "st_armchair_sage",
+    "st_armchair_blue",
+    "st_beanbag_blue",
+    "st_beanbag_mustard"
+   ]
+  },
+  {
+   "name": "Tables",
+   "icon": "st_coffeetable",
+   "pieces": [
+    "desk",
+    "st_desk",
+    "coffeetable",
+    "st_coffeetable",
+    "dining_a",
+    "st_cafetable"
+   ]
+  },
+  {
+   "name": "Storage",
+   "icon": "st_bookshelf",
+   "pieces": [
+    "nightstand",
+    "s_basket",
+    "bookcase",
+    "st_bookshelf",
+    "st_cupboard"
+   ]
+  },
+  {
+   "name": "Kitchen",
+   "icon": "st_sink",
+   "pieces": [
+    "fridge",
+    "st_fridge",
+    "sink",
+    "s_cooker",
+    "st_sink",
+    "st_stove",
+    "st_counter"
+   ]
+  },
+  {
+   "name": "Lighting",
+   "icon": "st_lamp_dome",
+   "pieces": [
+    "floorlamp",
+    "st_lamp_ochre",
+    "lights",
+    "s_lantern",
+    "st_lamp_dome",
+    "st_lamp_teal"
+   ]
+  },
+  {
+   "name": "Rugs",
+   "icon": "st_rug_check",
+   "pieces": [
+    "rug",
+    "rug_cream",
+    "st_rug_woven",
+    "st_rug_ring",
+    "st_rug_check"
+   ]
+  },
+  {
+   "name": "Plants",
+   "icon": "st_monstera",
+   "pieces": [
+    "monstera",
+    "s_snake",
+    "st_monstera",
+    "st_snake",
+    "st_pothos",
+    "s_pothos"
+   ]
+  },
+  {
+   "name": "Decor",
+   "icon": "st_fountain",
+   "pieces": [
+    "s_cabana",
+    "easel",
+    "frame",
+    "s_hanging",
+    "shelf",
+    "st_fountain",
+    "st_aquarium"
+   ]
+  }
+ ],
+ "starters": {
+  "home1": [
+   {
+    "piece": "shelf",
+    "x": -1.6,
+    "flip": false,
+    "y": 2.35
+   },
+   {
+    "piece": "frame",
+    "x": 1.6,
+    "flip": false,
+    "y": 2.4
+   },
+   {
+    "piece": "s_bunk",
+    "x": -1,
+    "flip": false,
+    "z": 2.35
+   },
+   {
+    "piece": "s_snake",
+    "x": 0,
+    "flip": false,
+    "z": 2.85
+   },
+   {
+    "piece": "desk",
+    "x": 0.75,
+    "flip": false,
+    "z": 2.85
+   },
+   {
+    "piece": "chair",
+    "x": 0.5,
+    "flip": false,
+    "z": 2.35
+   },
+   {
+    "piece": "floorlamp",
+    "x": 1.5,
+    "flip": false,
+    "z": 2.85
+   },
+   {
+    "piece": "st_rug_ring",
+    "x": 0,
+    "flip": false,
+    "z": 1.25
+   },
+   {
+    "piece": "s_cabana",
+    "x": 1,
+    "flip": false,
+    "z": -0.15
+   },
+   {
+    "piece": "st_beanbag_mustard",
+    "x": -1.25,
+    "flip": false,
+    "z": -0.15
+   }
+  ],
+  "home2": [
+   {
+    "piece": "lights",
+    "x": 0,
+    "flip": false,
+    "y": 5.15
+   },
+   {
+    "piece": "frame",
+    "x": -1.6,
+    "flip": false,
+    "y": 2.4
+   },
+   {
+    "piece": "s_hanging",
+    "x": 1.6,
+    "flip": false,
+    "y": 2.4
+   },
+   {
+    "piece": "bed_single",
+    "x": -1.25,
+    "flip": false,
+    "z": 1.85
+   },
+   {
+    "piece": "nightstand",
+    "x": -0.5,
+    "flip": false,
+    "z": 2.85
+   },
+   {
+    "piece": "bookcase",
+    "x": 0.25,
+    "flip": false,
+    "z": 2.85
+   },
+   {
+    "piece": "desk",
+    "x": 1.25,
+    "flip": false,
+    "z": 2.85
+   },
+   {
+    "piece": "chair",
+    "x": 1,
+    "flip": false,
+    "z": 2.35
+   },
+   {
+    "piece": "rug_cream",
+    "x": -0.25,
+    "flip": false,
+    "z": 1.25
+   },
+   {
+    "piece": "easel",
+    "x": 0.75,
+    "flip": false,
+    "z": 0.85
+   },
+   {
+    "piece": "cushion",
+    "x": 1.5,
+    "flip": false,
+    "z": 0.85
+   },
+   {
+    "piece": "monstera",
+    "x": 1.5,
+    "flip": false,
+    "z": 1.85
+   }
+  ],
+  "home3": [
+   {
+    "piece": "frame",
+    "x": -1.6,
+    "flip": false,
+    "y": 2.4
+   },
+   {
+    "piece": "s_pothos",
+    "x": 1.6,
+    "flip": false,
+    "y": 2.35
+   },
+   {
+    "piece": "nightstand",
+    "x": -1,
+    "flip": false,
+    "z": 2.85
+   },
+   {
+    "piece": "st_bed_blue",
+    "x": 0,
+    "flip": false,
+    "z": 1.85
+   },
+   {
+    "piece": "st_lamp_dome",
+    "x": 1,
+    "flip": false,
+    "z": 2.85
+   },
+   {
+    "piece": "st_lamp_ochre",
+    "x": 1.5,
+    "flip": false,
+    "z": 2.85
+   },
+   {
+    "piece": "st_rug_check",
+    "x": -0.25,
+    "flip": false,
+    "z": 0.75
+   },
+   {
+    "piece": "st_desk",
+    "x": -1.25,
+    "flip": false,
+    "z": 1.35
+   },
+   {
+    "piece": "chair",
+    "x": -1.5,
+    "flip": false,
+    "z": 0.85
+   },
+   {
+    "piece": "st_armchair_blue",
+    "x": 1.25,
+    "flip": false,
+    "z": -0.15
+   },
+   {
+    "piece": "st_snake",
+    "x": 1.5,
+    "flip": false,
+    "z": 1.35
+   }
+  ],
+  "deck": [
+   {
+    "piece": "lights",
+    "x": 0,
+    "flip": false,
+    "y": 4.35
+   },
+   {
+    "piece": "s_hanging",
+    "x": 0.35,
+    "flip": false,
+    "y": 2.55
+   },
+   {
+    "piece": "floorlamp",
+    "x": -1.5,
+    "flip": false,
+    "z": 2.85
+   },
+   {
+    "piece": "st_sofa_teal",
+    "x": -0.25,
+    "flip": false,
+    "z": 2.35
+   },
+   {
+    "piece": "bookcase",
+    "x": 1.25,
+    "flip": false,
+    "z": 2.85
+   },
+   {
+    "piece": "rug_cream",
+    "x": -0.25,
+    "flip": false,
+    "z": 1.25
+   },
+   {
+    "piece": "st_coffeetable",
+    "x": -0.25,
+    "flip": false,
+    "z": 1.35
+   },
+   {
+    "piece": "st_armchair_coral",
+    "x": 1.25,
+    "flip": false,
+    "z": 1.35
+   },
+   {
+    "piece": "s_basket",
+    "x": -1.5,
+    "flip": false,
+    "z": 1.85
+   },
+   {
+    "piece": "monstera",
+    "x": -1.5,
+    "flip": false,
+    "z": -0.65
+   },
+   {
+    "piece": "s_snake",
+    "x": 1.5,
+    "flip": false,
+    "z": -0.65
+   }
+  ],
+  "cafe": [
+   {
+    "piece": "st_cafetable",
+    "x": -0.75,
+    "flip": false,
+    "z": 1.35
+   },
+   {
+    "piece": "st_chair_cafe",
+    "x": -1.5,
+    "flip": false,
+    "z": 1.35
+   },
+   {
+    "piece": "st_chair_cafe",
+    "x": 0,
+    "flip": false,
+    "z": 1.35
+   },
+   {
+    "piece": "st_cafetable",
+    "x": 0.75,
+    "flip": false,
+    "z": -0.65
+   },
+   {
+    "piece": "st_chair_cafe",
+    "x": 0,
+    "flip": false,
+    "z": -0.65
+   },
+   {
+    "piece": "st_chair_cafe",
+    "x": 1.5,
+    "flip": false,
+    "z": -0.65
+   },
+   {
+    "piece": "st_fountain",
+    "x": 0.75,
+    "flip": false,
+    "z": 1.85
+   },
+   {
+    "piece": "st_monstera",
+    "x": -1.5,
+    "flip": false,
+    "z": 2.35
+   },
+   {
+    "piece": "st_pothos",
+    "x": 0,
+    "flip": false,
+    "z": 2.35
+   }
+  ],
+  "nook": [
+   {
+    "piece": "st_bookshelf",
+    "x": -1.25,
+    "flip": false,
+    "z": 2.85
+   },
+   {
+    "piece": "st_aquarium",
+    "x": -0.25,
+    "flip": false,
+    "z": 2.85
+   },
+   {
+    "piece": "bookcase",
+    "x": 1.25,
+    "flip": false,
+    "z": 2.85
+   },
+   {
+    "piece": "monstera",
+    "x": 0.5,
+    "flip": false,
+    "z": 2.85
+   },
+   {
+    "piece": "st_rug_woven",
+    "x": -0.25,
+    "flip": false,
+    "z": 1.25
+   },
+   {
+    "piece": "st_armchair_sage",
+    "x": -0.75,
+    "flip": false,
+    "z": 1.35
+   },
+   {
+    "piece": "floorlamp",
+    "x": -1.5,
+    "flip": false,
+    "z": 1.35
+   },
+   {
+    "piece": "cushion",
+    "x": 0.5,
+    "flip": false,
+    "z": 1.35
+   },
+   {
+    "piece": "s_basket",
+    "x": 1.5,
+    "flip": false,
+    "z": 1.85
+   },
+   {
+    "piece": "coffeetable",
+    "x": 0.25,
+    "flip": false,
+    "z": 0.35
+   },
+   {
+    "piece": "s_snake",
+    "x": -1.5,
+    "flip": false,
+    "z": -0.65
+   }
+  ]
+ }
+}
