@@ -20,7 +20,7 @@ enum RoomKind: String {
 }
 
 struct House: Equatable {
-    var id: String                      // the 6-letter code
+    var id: String                      // the house code: 4 digits (6 letters/digits for houses made earlier)
     var name: String
     var ownerID: String
     var members: [String]               // player ids, in join order
@@ -104,7 +104,7 @@ struct PlayerPresence: Identifiable, Equatable {
     let id: String                      // player id
     var name: String
     var roomID: String
-    var activity: String                // "decorating", "visiting", ... free text for now
+    var activity: String                // "overview", "visiting", or "decorating" (Decorate is open right now)
     var updatedAt: Date
 
     var isOnline: Bool { Date().timeIntervalSince(updatedAt) < GameConfig.presenceTimeout }

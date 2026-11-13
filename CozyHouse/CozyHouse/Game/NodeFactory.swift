@@ -121,6 +121,7 @@ enum NodeFactory {
             let sprite = SKSpriteNode(texture: SKTexture(image: image),
                                       size: CGSize(width: width, height: width * image.size.height / max(image.size.width, 1)))
             sprite.anchorPoint = CGPoint(x: 0.5, y: 0)
+            sprite.name = characterBodyName
             node.addChild(sprite)
             top = sprite.size.height
         }
@@ -140,6 +141,30 @@ enum NodeFactory {
         node.addChild(tag)
         node.addChild(label)
         return node
+    }
+
+    static let characterBodyName = "body"
+
+    /// The picture for a character's pose. Names in Assets.xcassets/Treehouse, for each character
+    /// (`c2_you`, `c2_lisa`, `c2_jo`):
+    ///
+    ///     c2_you          front view (already there)
+    ///     c2_you_side     side view, FACING RIGHT (mirrored in code when walking left)
+    ///     c2_you_back     back view
+    ///     c2_you_think    front view with the thinking expression
+    ///
+    /// Draw them at the same size and with the feet at the same place as the front view.
+    /// Until a picture exists, the front view is used (mirrored for walking left, so the
+    /// character at least turns), so nothing breaks while the art is on its way.
+    static func characterArt(look: TreeCatalog.Look, pose: CharacterPose) -> (image: UIImage?, mirrored: Bool) {
+        let front = image(named: look.id)
+        switch pose {
+        case .front: return (front, false)
+        case .back: return (image(named: look.id + "_back") ?? front, false)
+        case .thinking: return (image(named: look.id + "_think") ?? front, false)
+        case .sideRight: return (image(named: look.id + "_side") ?? front, false)
+        case .sideLeft: return (image(named: look.id + "_side") ?? front, true)
+        }
     }
 
     // MARK: Helpers

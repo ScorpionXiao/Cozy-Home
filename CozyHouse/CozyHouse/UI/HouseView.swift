@@ -99,6 +99,7 @@ struct HouseView: View {
             holder.scene.onMove = { item, origin, surface in store.moveItem(item, to: origin, on: surface) }
             holder.scene.onSelectionAnchor = { point in selectionAnchor = point }
         }
+        .onChange(of: decorating) { _, on in store.setDecorating(on) }
         .onChange(of: store.currentRoomID) { _, _ in
             selectedID = nil
             selectionAnchor = nil
@@ -262,8 +263,12 @@ struct HouseView: View {
             room: room,
             items: store.items(in: room.id),
             // You walk around too, labeled "me"; other players in this room show with their names.
-            visitors: [.init(id: store.uid, name: "me", lookIndex: store.lookIndex(of: store.uid))]
-                + store.visitors(in: room.id).map { .init(id: $0.id, name: $0.name, lookIndex: store.lookIndex(of: $0.id)) },
+            // Whoever is decorating stands still with the thinking expression.
+            visitors: [.init(id: store.uid, name: "me", lookIndex: store.lookIndex(of: store.uid),
+                             thinking: decorating && store.canEdit(room))]
+                + store.visitors(in: room.id).map {
+                    .init(id: $0.id, name: $0.name, lookIndex: store.lookIndex(of: $0.id), thinking: store.isDecorating($0.id))
+                },
             editable: store.canEdit(room) && decorating,
             selectedID: selectedID)
         return GeometryReader { geo in

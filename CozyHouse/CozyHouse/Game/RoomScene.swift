@@ -9,7 +9,12 @@ struct RoomSnapshot: Equatable {
     var editable: Bool
     var selectedID: String?
 
-    struct Visitor: Equatable { let id: String; let name: String; let lookIndex: Int }
+    struct Visitor: Equatable {
+        let id: String
+        let name: String
+        let lookIndex: Int
+        var thinking = false        // decorating right now: stands still with the thinking expression
+    }
 }
 
 /// SpriteKit view of one treehouse room: the room's finished picture with the furniture
@@ -101,6 +106,7 @@ final class RoomScene: SKScene {
         if old?.selectedID != new.selectedID || old?.items != new.items {
             updateSelectionHighlight()
         }
+        if old?.items != new.items { replanBlockedWalks() }
         syncVisitors(new.visitors)
     }
 
@@ -261,9 +267,13 @@ final class RoomScene: SKScene {
             node.removeFromParent()
             visitors[id] = nil
         }
+        for v in list {
+            visitors[v.id]?.thinking = v.thinking
+        }
         for v in list where visitors[v.id] == nil {
-            let art = NodeFactory.characterNode(look: Treehouse.look(forMemberIndex: v.lookIndex), name: v.name, camera: camera_)
-            let node = VisitorNode(art: art)
+            let look = Treehouse.look(forMemberIndex: v.lookIndex)
+            let node = VisitorNode(art: NodeFactory.characterNode(look: look, name: v.name, camera: camera_), look: look)
+            node.thinking = v.thinking
             let start = randomFreeCell()
             node.floor = CGPoint(x: CGFloat(start.col) + 0.5, y: CGFloat(start.row) + 0.5)
             node.target = node.floor
@@ -278,10 +288,7 @@ final class RoomScene: SKScene {
         lastUpdate = currentTime
         let k0 = camera_.k(0)
         for node in visitors.values {
-            node.step(dt: CGFloat(dt)) { [unowned self] in
-                let c = self.randomFreeCell()
-                return CGPoint(x: CGFloat(c.col) + 0.5, y: CGFloat(c.row) + 0.5)
-            }
+            node.step(dt: CGFloat(dt)) { [unowned self] in self.randomPath(from: node.floor) }
             // Position, size and draw order all follow the player's spot on the floor.
             let x = camera_.floorX(col: Double(node.floor.x)), z = camera_.floorZ(row: Double(node.floor.y))
             node.position = camera_.point(x: x, z: z)
@@ -290,11 +297,30 @@ final class RoomScene: SKScene {
         }
     }
 
-    /// A random square not covered by furniture or blocked (rugs are fine to stand on).
-    private func randomFreeCell() -> GridPoint {
-        guard let room = builtRoom else { return GridPoint(col: 0, row: 0) }
+    // Players never walk through furniture: they move square to square along a path
+    // that goes around it (see `randomPath`), and re-plan when furniture lands in their way.
+
+    /// Floor squares nobody can walk on: furniture (rugs are fine) and the room's blocked squares.
+    private func walkBlocked() -> Set<GridPoint> {
+        guard let room = builtRoom else { return [] }
         var blocked = GridLogic.occupied(by: snapshot?.items ?? [], surface: .floor, layer: .floor)
         blocked.formUnion(Treehouse.blockedCells(for: room))
+        return blocked
+    }
+
+    private func center(_ cell: GridPoint) -> CGPoint {
+        CGPoint(x: CGFloat(cell.col) + 0.5, y: CGFloat(cell.row) + 0.5)
+    }
+
+    private func cell(at floor: CGPoint, in grid: GridSize) -> GridPoint {
+        GridPoint(col: min(max(Int(floor.x.rounded(.down)), 0), grid.cols - 1),
+                  row: min(max(Int(floor.y.rounded(.down)), 0), grid.rows - 1))
+    }
+
+    /// A random free square (where a player appears when they come in).
+    private func randomFreeCell() -> GridPoint {
+        guard let room = builtRoom else { return GridPoint(col: 0, row: 0) }
+        let blocked = walkBlocked()
         var free: [GridPoint] = []
         for r in 0..<room.grid.rows {
             for c in 0..<room.grid.cols where !blocked.contains(GridPoint(col: c, row: r)) {
@@ -303,36 +329,126 @@ final class RoomScene: SKScene {
         }
         return free.randomElement() ?? GridPoint(col: room.grid.cols / 2, row: 0)
     }
+
+    /// A walk from where the player stands to a random square they can reach, as a list of
+    /// square centres. Steps go left/right/forward/back between free squares only (breadth-first
+    /// search), so the walk bends around furniture. Empty if they're boxed in.
+    private func randomPath(from floor: CGPoint) -> [CGPoint] {
+        guard let grid = builtRoom?.grid else { return [] }
+        let blocked = walkBlocked()
+        let start = cell(at: floor, in: grid)
+        var cameFrom: [GridPoint: GridPoint] = [:]
+        var queue = [start]
+        var head = 0
+        while head < queue.count {
+            let c = queue[head]
+            head += 1
+            for (dc, dr) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                let n = GridPoint(col: c.col + dc, row: c.row + dr)
+                guard n.col >= 0, n.row >= 0, n.col < grid.cols, n.row < grid.rows,
+                      n != start, cameFrom[n] == nil, !blocked.contains(n) else { continue }
+                cameFrom[n] = c
+                queue.append(n)
+            }
+        }
+        guard let goal = queue.dropFirst().randomElement() else { return [] }
+        var cells = [goal]
+        while let previous = cameFrom[cells[0]], previous != start { cells.insert(previous, at: 0) }
+        // Line up on the middle of your own square first, so turns never clip a corner.
+        // (If furniture was just put on top of you, step straight out of it instead.)
+        let first = blocked.contains(start) ? [] : [center(start)]
+        return first + cells.map(center)
+    }
+
+    /// Furniture moved: anyone whose walk now crosses it stops and plans a new one.
+    private func replanBlockedWalks() {
+        guard let grid = builtRoom?.grid else { return }
+        let blocked = walkBlocked()
+        for node in visitors.values {
+            let ahead = ([node.floor, node.target] + node.path).map { cell(at: $0, in: grid) }
+            if ahead.contains(where: { blocked.contains($0) }) { node.stop() }
+        }
+    }
 }
 
-/// A player walking around. `floor` is its position in squares (x = col, y = row).
+/// Which picture of a character to show.
+enum CharacterPose: String {
+    case front              // standing, or walking toward you
+    case back               // walking away from you, toward the back wall
+    case sideLeft, sideRight
+    case thinking           // decorating
+}
+
+/// A player walking around. `floor` is its position in squares (x = col, y = row; row 0 is the front).
+///
+/// The character turns with the way it walks: the side view when it mostly moves left or right,
+/// the back view when it walks away toward the back wall, the front view when it comes toward you
+/// or stands still. While its player is decorating it stops where it is and shows the thinking expression.
 final class VisitorNode: SKNode {
     var floor = CGPoint.zero
-    var target = CGPoint.zero
+    var target = CGPoint.zero           // the square centre it's walking to right now
+    var path: [CGPoint] = []            // the square centres after that
     var idle: Double = 0
+    var thinking = false
     private let walkSpeed: CGFloat = 1.4        // squares per second
+    private let look: TreeCatalog.Look
+    private let body: SKSpriteNode?
+    private let bodyWidth: CGFloat
+    private var pose = CharacterPose.front
 
-    init(art: SKNode) {
+    init(art: SKNode, look: TreeCatalog.Look) {
+        self.look = look
+        body = art.childNode(withName: NodeFactory.characterBodyName) as? SKSpriteNode
+        bodyWidth = body?.size.width ?? 0
         super.init()
         addChild(art)
     }
 
     required init?(coder aDecoder: NSCoder) { fatalError("not used") }
 
-    /// Walk toward the target; when there, wait a few seconds and pick a new one.
-    func step(dt: CGFloat, pickTarget: () -> CGPoint) {
+    /// Stand still and plan a new walk on the next frame (furniture got in the way).
+    func stop() {
+        target = floor
+        path = []
+        idle = 0
+    }
+
+    /// Walk square by square along the path; at its end, wait a few seconds and ask for a new one.
+    func step(dt: CGFloat, pickPath: () -> [CGPoint]) {
+        if thinking {
+            show(.thinking)
+            return
+        }
         let dx = target.x - floor.x, dy = target.y - floor.y
         let dist = hypot(dx, dy)
         if dist > 0.01 {
             let move = min(dist, walkSpeed * dt)
             floor.x += dx / dist * move
             floor.y += dy / dist * move
+            if abs(dx) > abs(dy) {
+                show(dx > 0 ? .sideRight : .sideLeft)
+            } else {
+                show(dy > 0 ? .back : .front)       // rows grow toward the back wall
+            }
+        } else if !path.isEmpty {
+            target = path.removeFirst()         // next square, no pause
         } else {
+            show(.front)
             idle -= Double(dt)
             if idle <= 0 {
-                target = pickTarget()
+                path = pickPath()
                 idle = Double.random(in: 2...5)
             }
         }
+    }
+
+    private func show(_ new: CharacterPose) {
+        guard new != pose, let body else { return }
+        pose = new
+        let art = NodeFactory.characterArt(look: look, pose: new)
+        guard let image = art.image else { return }
+        body.texture = SKTexture(image: image)
+        body.size = CGSize(width: bodyWidth, height: bodyWidth * image.size.height / max(image.size.width, 1))
+        body.xScale = art.mirrored ? -1 : 1
     }
 }

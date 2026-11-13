@@ -39,6 +39,7 @@ final class HouseStore: ObservableObject {
     private var started = false
     private var checkedBedroom = false
     private var checkedSharedRooms = false
+    private var decoratingNow = false
     private var roomsFromServer = false
 
     init() {
@@ -326,7 +327,20 @@ final class HouseStore: ObservableObject {
     /// Enter a room, or pass nil to go back to the house overview.
     func enterRoom(_ id: String?) {
         currentRoomID = id
+        if id == nil { decoratingNow = false }
         writePresence()
+    }
+
+    /// Call when Decorate opens or closes. The others see you stand still and think while you decorate.
+    func setDecorating(_ on: Bool) {
+        guard on != decoratingNow else { return }
+        decoratingNow = on
+        writePresence()
+    }
+
+    /// Is this player decorating right now (in the room they're in)?
+    func isDecorating(_ player: String) -> Bool {
+        player == uid ? decoratingNow : (presence[player]?.activity == "decorating")
     }
 
     // MARK: - Items (grid placement)
@@ -603,7 +617,7 @@ final class HouseStore: ObservableObject {
     private func writePresence() {
         guard let house, !uid.isEmpty else { return }
         let room = currentRoom
-        let activity = room == nil ? "overview" : (canEdit(room!) ? "decorating" : "visiting")
+        let activity = room == nil ? "overview" : (decoratingNow ? "decorating" : "visiting")
         presenceRef(house.id).document(uid).setData([
             "name": myName,
             "roomID": room?.id ?? "",          // "" = on the house overview
