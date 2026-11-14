@@ -106,18 +106,19 @@ enum NodeFactory {
 
     // MARK: Players
 
-    /// A standing character (Sunny, Cardigan or Beanie) with a name tag, drawn at depth z = 0.
+    /// A standing character with a name tag, drawn at depth z = 0: the one the player made in the
+    /// character creator (`avatar`), or else one of the design's three (Sunny, Cardigan, Beanie).
     /// Origin = feet; the scene rescales it as it walks (see RoomScene).
-    static func characterNode(look: TreeCatalog.Look, name: String, camera: RoomCamera) -> SKNode {
+    static func characterNode(look: TreeCatalog.Look, avatar: AvatarLook? = nil, name: String, camera: RoomCamera) -> SKNode {
         let node = SKNode()
-        let width = CGFloat(look.w) * camera.unitsPerMetre(atZ: 0)
+        let width = CGFloat(avatar == nil ? look.w : avatarWidth) * camera.unitsPerMetre(atZ: 0)
         let shadow = SKShapeNode(ellipseOf: CGSize(width: width * 0.7, height: width * 0.16))
         shadow.fillColor = SKColor(white: 0, alpha: 0.15)
         shadow.strokeColor = .clear
         node.addChild(shadow)
 
         var top = width * 1.3
-        if let image = image(named: look.id) {
+        if let image = characterArt(look: look, avatar: avatar, pose: .front).image {
             let sprite = SKSpriteNode(texture: SKTexture(image: image),
                                       size: CGSize(width: width, height: width * image.size.height / max(image.size.width, 1)))
             sprite.anchorPoint = CGPoint(x: 0.5, y: 0)
@@ -145,6 +146,10 @@ enum NodeFactory {
 
     static let characterBodyName = "body"
 
+    /// How wide a character from the creator is in a room, in metres (their heads are a bit bigger
+    /// than the design's three, so they come out about the same height).
+    static let avatarWidth = 0.64
+
     /// The picture for a character's pose. Names in Assets.xcassets/Treehouse, for each character
     /// (`c2_you`, `c2_lisa`, `c2_jo`):
     ///
@@ -156,7 +161,19 @@ enum NodeFactory {
     /// Draw them at the same size and with the feet at the same place as the front view.
     /// Until a picture exists, the front view is used (mirrored for walking left, so the
     /// character at least turns), so nothing breaks while the art is on its way.
-    static func characterArt(look: TreeCatalog.Look, pose: CharacterPose) -> (image: UIImage?, mirrored: Bool) {
+    ///
+    /// Characters made in the creator are put together from their layers instead (see AvatarArt):
+    /// the puzzled face for thinking, no face for the back view, and the front view for both sides
+    /// (mirrored when walking left) until side pictures of the layers exist.
+    static func characterArt(look: TreeCatalog.Look, avatar: AvatarLook? = nil, pose: CharacterPose) -> (image: UIImage?, mirrored: Bool) {
+        if let avatar {
+            switch pose {
+            case .front, .sideRight: return (AvatarArt.image(avatar), false)
+            case .sideLeft: return (AvatarArt.image(avatar), true)
+            case .back: return (AvatarArt.image(avatar, .back), false)
+            case .thinking: return (AvatarArt.image(avatar, .thinking), false)
+            }
+        }
         let front = image(named: look.id)
         switch pose {
         case .front: return (front, false)
@@ -180,13 +197,19 @@ enum NodeFactory {
         return node
     }
 
-    private static var imageCache: [String: UIImage?] = [:]
+    private static var imageCache: [String: UIImage] = [:]
+    private static var missingImages = Set<String>()
 
-    /// nil if the picture isn't in the asset catalog.
+    /// nil if the picture isn't in the asset catalog (logged once, so a misnamed picture is easy to spot).
     static func image(named name: String) -> UIImage? {
         guard !name.isEmpty else { return nil }
         if let cached = imageCache[name] { return cached }
-        let image = UIImage(named: name)
+        if missingImages.contains(name) { return nil }
+        guard let image = UIImage(named: name) else {
+            missingImages.insert(name)
+            print("Art: no picture named \"\(name)\" in Assets.xcassets (rebuild if you just added it)")
+            return nil
+        }
         imageCache[name] = image
         return image
     }

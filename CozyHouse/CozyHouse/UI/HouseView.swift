@@ -15,6 +15,7 @@ struct HouseView: View {
     @State private var showSettings = false
     @State private var showHouses = false
     @State private var showStore = false
+    @State private var showInvite = false
     @State private var decorating = false
     @State private var trayTab = TrayTab.furniture
     @State private var comingSoon: Tab?
@@ -48,7 +49,7 @@ struct HouseView: View {
                         .transition(.scale(scale: 0.92).combined(with: .opacity))
                 } else {
                     HouseOverviewView(onEnter: { room in store.enterRoom(room.id) },
-                                      onInvite: { showSettings = true })
+                                      onInvite: { showInvite = true })
                         .transition(.opacity)
                 }
             }
@@ -59,6 +60,23 @@ struct HouseView: View {
             hud
                 .opacity(showStore ? 0 : 1)
                 .allowsHitTesting(!showStore)
+
+            // The first-steps guide for new players: above the tabs on the tree, under the name sign in a room.
+            if store.coachStep != nil, !showStore {
+                CoachCard(decorating: decorating,
+                          onOpenStore: {
+                              decorating = false
+                              selectedID = nil
+                              showStore = true
+                          },
+                          onInvite: { showInvite = true })
+                    .environmentObject(store)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 104)
+                    .padding(.bottom, tabBarHeight + 30)
+                    .frame(maxHeight: .infinity, alignment: store.currentRoom == nil ? .bottom : .top)
+                    .transition(.opacity)
+            }
 
             if showStore {
                 Color(hex: "#281E14").opacity(0.12)
@@ -82,12 +100,20 @@ struct HouseView: View {
         }
         .animation(.easeOut(duration: 0.25), value: showStore)
         .animation(.easeOut(duration: 0.25), value: decorating)
+        .animation(.easeOut(duration: 0.25), value: store.coachStep)
         .background(Color(hex: "#F5EFE3").ignoresSafeArea())
         .sheet(isPresented: $showSettings) {
             HouseSettingsView().environmentObject(store)
         }
         .sheet(isPresented: $showHouses) {
             LobbyView(onDone: { showHouses = false }).environmentObject(store)
+        }
+        .sheet(isPresented: $showInvite) {
+            InviteSheet(onCopied: {
+                showInvite = false
+                if store.coachStep == 2 { store.setCoachStep(3) }
+            })
+            .environmentObject(store)
         }
         .sheet(item: $comingSoon) { tab in
             ContentUnavailableView(tab.rawValue, systemImage: tab.icon,
@@ -99,11 +125,30 @@ struct HouseView: View {
             holder.scene.onMove = { item, origin, surface in store.moveItem(item, to: origin, on: surface) }
             holder.scene.onSelectionAnchor = { point in selectionAnchor = point }
         }
-        .onChange(of: decorating) { _, on in store.setDecorating(on) }
+        .onChange(of: decorating) { _, on in
+            store.setDecorating(on)
+            updateCoach()
+        }
+        .onChange(of: myRoomItemCount) { _, _ in updateCoach() }
+        .onChange(of: store.purchases) { _, _ in
+            if store.coachStep == 1 { store.setCoachStep(2) }       // guide step 2: bought something
+        }
         .onChange(of: store.currentRoomID) { _, _ in
             selectedID = nil
             selectionAnchor = nil
         }
+    }
+
+    // MARK: - First steps
+
+    private var myRoomItemCount: Int { store.items(in: GameConfig.bedroomID(for: store.uid)).count }
+
+    /// Guide step 1 is done once your room has something in it and you've tapped Done.
+    private func updateCoach() {
+        guard store.coachStep == 0, !decorating, myRoomItemCount > 0 else { return }
+        store.setCoachStep(1)
+        store.reward(coins: 20)
+        store.status = "Your room is taking shape! +20 coins"
     }
 
     // MARK: - Top bar
@@ -152,8 +197,8 @@ struct HouseView: View {
                     Spacer()
                     decorateButton(room)
                 }
-            } else if store.currentRoom == nil {
-                statusText
+            } else if store.currentRoom == nil, store.coachStep == nil {
+                statusText          // (the guide card sits here while it's showing)
             }
         }
         .padding(.horizontal, 12)
@@ -265,9 +310,10 @@ struct HouseView: View {
             // You walk around too, labeled "me"; other players in this room show with their names.
             // Whoever is decorating stands still with the thinking expression.
             visitors: [.init(id: store.uid, name: "me", lookIndex: store.lookIndex(of: store.uid),
-                             thinking: decorating && store.canEdit(room))]
+                             avatar: store.myLook, thinking: decorating && store.canEdit(room))]
                 + store.visitors(in: room.id).map {
-                    .init(id: $0.id, name: $0.name, lookIndex: store.lookIndex(of: $0.id), thinking: store.isDecorating($0.id))
+                    .init(id: $0.id, name: $0.name, lookIndex: store.lookIndex(of: $0.id),
+                          avatar: $0.look, thinking: store.isDecorating($0.id))
                 },
             editable: store.canEdit(room) && decorating,
             selectedID: selectedID)

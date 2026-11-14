@@ -12,6 +12,9 @@ enum GameConfig {
     static let defaultMaxPlayers = 3
     static let maxPlayersLimit = 3          // firestore.rules allow up to 8
 
+    /// What's waiting in your storage when you first move into a treehouse (your room starts empty).
+    static let welcomeGift = ["st_bed_coral", "st_rug_ring", "st_beanbag_mustard", "s_snake", "floorlamp"]
+
     /// Shared rooms every house gets: (room id, picture, name). "living" keeps its old id
     /// so houses made before the treehouse art still have their shared room.
     static let sharedRooms: [(id: String, view: String, name: String)] = [

@@ -31,6 +31,22 @@ final class HouseStore: ObservableObject {
     /// nil = looking at the house overview; otherwise the room you're inside.
     @Published var currentRoomID: String?
 
+    /// Signed in and looked up which treehouses I'm in (the splash screen waits for this).
+    @Published private(set) var ready = false
+    /// A treehouse is being opened; `house` arrives a moment later.
+    @Published private(set) var loadingHouse = false
+    /// The character I made (nil until the character creator is finished once).
+    @Published private(set) var myLook: AvatarLook? = AvatarLook.loadSaved()
+    /// Set from "My treehouses": the start screens open again to build or join another treehouse.
+    @Published var addingHouse = false
+    /// Set from "My treehouses": the character creator opens again.
+    @Published var editingCharacter = false
+    /// The first-steps guide in the open treehouse: 0 furnish your room, 1 visit the Store,
+    /// 2 invite a friend, 3 all done (card still showing); nil = no guide (finished, or an older treehouse).
+    @Published private(set) var coachStep: Int?
+    /// Goes up with every purchase (the guide's Store step watches it).
+    @Published private(set) var purchases = 0
+
     private lazy var db = Firestore.firestore()
     private var houseListeners: [ListenerRegistration] = []
     private var itemListeners: [String: ListenerRegistration] = [:]
@@ -103,6 +119,11 @@ final class HouseStore: ObservableObject {
         house?.members.firstIndex(of: player) ?? 0
     }
 
+    /// The character a player made, if they made one (theirs arrives with their presence).
+    func avatar(of player: String) -> AvatarLook? {
+        player == uid ? myLook : presence[player]?.look
+    }
+
     /// Line under the room name: where the bedroom's owner is ("Jo is away · 1d"), or who's here.
     func statusLine(for room: Room) -> String? {
         guard let house else { return nil }
@@ -158,6 +179,7 @@ final class HouseStore: ObservableObject {
             } else {
                 status = "Create a house, or join one with a code"
             }
+            ready = true
         } catch {
             started = false
             handle(error)
@@ -166,7 +188,10 @@ final class HouseStore: ObservableObject {
 
     // MARK: - Create / join / leave
 
-    func createHouse() async {
+    /// Returns true when the treehouse was planted (it's then the open one).
+    @discardableResult
+    func createHouse(name: String = "Maple Tree") async -> Bool {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         busy = true; defer { busy = false }
         do {
             // 4 digits = 10,000 codes, so make sure this one isn't taken.
@@ -174,11 +199,11 @@ final class HouseStore: ObservableObject {
             var tries = 0
             while try await housesRef.document(code).getDocument().exists {
                 tries += 1
-                guard tries < 20 else { status = "Couldn't find a free house code. Try again"; return }
+                guard tries < 20 else { status = "Couldn't find a free house code. Try again"; return false }
                 code = Self.makeCode()
             }
             try await housesRef.document(code).setData([
-                "name": "Maple Tree",
+                "name": trimmed.isEmpty ? "Maple Tree" : String(trimmed.prefix(30)),
                 "ownerID": uid,
                 "members": [uid],
                 "memberNames": [uid: myName],
@@ -190,46 +215,76 @@ final class HouseStore: ObservableObject {
                 try await createSharedRoom(shared, order: index, in: code)
             }
             try await createMyBedroom(in: code)
+            startCoach(in: code)
             listenToMyHouses()
             open(code)
             status = "House created. Send the code to your teammate"
+            return true
         } catch {
             handle(error)
+            return false
         }
     }
 
-    func join(code raw: String) async {
+    /// What the join screen shows for a code before you move in.
+    enum HouseLookup: Equatable {
+        case found(House)
+        case full(House)
+        case notFound
+        case failed(String)
+    }
+
+    /// Looks a treehouse up by its code without joining it.
+    func lookUp(code: String) async -> HouseLookup {
+        guard !uid.isEmpty else { return .failed("Still signing in. Try again in a moment") }
+        do {
+            let doc = try await housesRef.document(code).getDocument()
+            guard let data = doc.data() else { return .notFound }
+            let house = Self.parseHouse(id: code, data)
+            return house.isFull && !house.members.contains(uid) ? .full(house) : .found(house)
+        } catch {
+            handle(error)
+            return .failed(status)
+        }
+    }
+
+    /// Returns true when you're in (the treehouse is then the open one).
+    @discardableResult
+    func join(code raw: String) async -> Bool {
         // Keep only letters/digits, so a pasted "Join my house with code K7PQ2M" also works
         // Take the last word, so a pasted "Join my house with code 4821" also works.
         // New codes are 4 digits; houses made earlier have 6 letters/digits and still work.
         let code = raw.uppercased().split(whereSeparator: { !($0.isLetter || $0.isNumber) }).last.map(String.init) ?? ""
         guard (code.count == 4 && code.allSatisfy(\.isNumber)) || code.count == 6 else {
             status = "Type the 4-digit house code first"
-            return
+            return false
         }
         busy = true; defer { busy = false }
         do {
             let ref = housesRef.document(code)
             let doc = try await ref.getDocument()
-            guard let data = doc.data() else { status = "No house with code \(code)"; return }
+            guard let data = doc.data() else { status = "No house with code \(code)"; return false }
             let members = data["members"] as? [String] ?? []
             let maxPlayers = data["maxPlayers"] as? Int ?? GameConfig.defaultMaxPlayers
             if !members.contains(uid) {
                 guard members.count < maxPlayers else {
                     status = "That house is full (\(maxPlayers) players). The owner can allow more in House settings."
-                    return
+                    return false
                 }
                 try await ref.updateData([
                     "members": FieldValue.arrayUnion([uid]),
                     "memberNames.\(uid)": myName,
                 ])
+                startCoach(in: code)
             }
             try await createMyBedroom(in: code)
             listenToMyHouses()
             open(code)
             status = "Joined \(data["name"] as? String ?? "house") \(code)"
+            return true
         } catch {
             handle(error)
+            return false
         }
     }
 
@@ -290,10 +345,18 @@ final class HouseStore: ObservableObject {
     func setNickname(_ name: String) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        myName = String(trimmed.prefix(20))
+        myName = String(trimmed.prefix(12))
         UserDefaults.standard.set(myName, forKey: "nickname")
         guard let house else { return }
         housesRef.document(house.id).updateData(["memberNames.\(uid)": myName], completion: report)
+        writePresence()
+    }
+
+    /// Save the character from the character creator: on this phone, and for the other players
+    /// (it travels with your presence, in every treehouse you open).
+    func setLook(_ look: AvatarLook) {
+        myLook = look.clamped
+        look.clamped.save()
         writePresence()
     }
 
@@ -428,6 +491,7 @@ final class HouseStore: ObservableObject {
         next.coins -= def.price
         next.bag[def.id] = wallet.count(def.id) + 1
         saveWallet(next)
+        purchases += 1
         status = "Bought the \(def.name.lowercased()). It's waiting in Decorate"
         return true
     }
@@ -440,6 +504,7 @@ final class HouseStore: ObservableObject {
         next.coins -= kind.price
         next.bag[kind.bagKey] = 1
         saveWallet(next)
+        purchases += 1
         status = "The \(kind.name) is yours! Switch your room to it in Decorate → Space"
         return true
     }
@@ -470,6 +535,8 @@ final class HouseStore: ObservableObject {
         checkedSharedRooms = false
         roomsFromServer = false
         UserDefaults.standard.set(code, forKey: Self.lastHouseKey)
+        loadingHouse = true
+        coachStep = UserDefaults.standard.object(forKey: coachKey(code)) as? Int
         let houseDoc = housesRef.document(code)
 
         houseListeners.append(houseDoc.addSnapshotListener { [weak self] snap, error in
@@ -491,6 +558,7 @@ final class HouseStore: ObservableObject {
                     return
                 }
                 self.house = house
+                self.loadingHouse = false
                 self.ensureSharedRooms(in: code)
                 if self.status.hasPrefix("Starting") || self.status.hasPrefix("Create a house") {
                     self.status = self.isOwner ? "You are the owner" : "You are a member"
@@ -591,6 +659,8 @@ final class HouseStore: ObservableObject {
         heartbeat?.cancel()
         heartbeat = nil
         house = nil
+        loadingHouse = false
+        coachStep = nil
         allRooms = []
         itemsByRoom = [:]
         presence = [:]
@@ -618,12 +688,43 @@ final class HouseStore: ObservableObject {
         guard let house, !uid.isEmpty else { return }
         let room = currentRoom
         let activity = room == nil ? "overview" : (decoratingNow ? "decorating" : "visiting")
-        presenceRef(house.id).document(uid).setData([
+        var fields: [String: Any] = [
             "name": myName,
             "roomID": room?.id ?? "",          // "" = on the house overview
             "activity": activity,
             "updatedAt": FieldValue.serverTimestamp(),
-        ], completion: report)
+        ]
+        if let myLook { fields["look"] = myLook.fields }
+        presenceRef(house.id).document(uid).setData(fields, completion: report)
+    }
+
+    // MARK: - First steps (the guide card after you build or join a treehouse)
+
+    private func coachKey(_ code: String) -> String { "coach_\(code)_\(uid)" }
+
+    /// A treehouse you just built or moved into starts the guide at step 1.
+    private func startCoach(in code: String) {
+        UserDefaults.standard.set(0, forKey: coachKey(code))
+    }
+
+    /// Move the guide on (it only ever goes forward). Step 4 closes it for good.
+    func setCoachStep(_ step: Int) {
+        guard let house, let current = coachStep, step > current else { return }
+        if step > 3 {
+            coachStep = nil
+            UserDefaults.standard.removeObject(forKey: coachKey(house.id))
+        } else {
+            coachStep = step
+            UserDefaults.standard.set(step, forKey: coachKey(house.id))
+        }
+    }
+
+    /// A little thank-you from the guide.
+    func reward(coins: Int) {
+        guard house != nil, walletLoaded else { return }
+        var next = wallet
+        next.coins += coins
+        saveWallet(next)
     }
 
     // MARK: - Firestore paths & parsing
@@ -651,9 +752,11 @@ final class HouseStore: ObservableObject {
 
     /// Writes a room, then its starting furniture. (Two steps: the rules read the room
     /// document to check the furniture, so it has to exist first.)
-    private func createRoom(_ ref: DocumentReference, fields: [String: Any], view: String) async throws {
+    /// Your own room starts empty, as in the onboarding design: you furnish it yourself
+    /// from the welcome gift (see createMyBedroom).
+    private func createRoom(_ ref: DocumentReference, fields: [String: Any], view: String, furnished: Bool = true) async throws {
         try await ref.setData(fields)
-        let starters = Treehouse.starterItems(forView: view)
+        let starters = furnished ? Treehouse.starterItems(forView: view) : []
         guard !starters.isEmpty else { return }
         let batch = db.batch()
         for var item in starters {
@@ -694,7 +797,17 @@ final class HouseStore: ObservableObject {
         let view = try await freeBedroomView(in: code)
         try await createRoom(ref, fields: roomFields(kind: .bedroom, name: "Bedroom", owner: uid, view: view,
                                                      order: Date().timeIntervalSince1970),
-                             view: view)
+                             view: view, furnished: false)
+        // The welcome gift: a few pieces waiting in your storage (only the first time in this treehouse).
+        let mine = playersRef(code).document(uid)
+        let hasWallet = try await mine.getDocument().exists
+        if !hasWallet {
+            try await mine.setData([
+                "coins": Treehouse.catalog.startCoins,
+                "bag": Dictionary(uniqueKeysWithValues: GameConfig.welcomeGift.filter { ItemCatalog.item($0) != nil }.map { ($0, 1) }),
+                "updatedAt": FieldValue.serverTimestamp(),
+            ])
+        }
     }
 
     /// The first bedroom picture (peach pod, cottage, basket nook) no current member is using,
@@ -753,7 +866,8 @@ final class HouseStore: ObservableObject {
                        name: d["name"] as? String ?? "Player",
                        roomID: d["roomID"] as? String ?? "",
                        activity: d["activity"] as? String ?? "",
-                       updatedAt: (d["updatedAt"] as? Timestamp)?.dateValue() ?? .distantPast)
+                       updatedAt: (d["updatedAt"] as? Timestamp)?.dateValue() ?? .distantPast,
+                       look: AvatarLook(fields: d["look"]))
     }
 
     // MARK: - Helpers

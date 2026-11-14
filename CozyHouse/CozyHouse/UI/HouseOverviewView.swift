@@ -43,12 +43,39 @@ struct HouseOverviewView: View {
         .ignoresSafeArea(edges: .top)
     }
 
+    /// The tree grows with the house: the empty tree, plus the painted room of everyone who lives
+    /// here (and the reading nook), cut out of the full tree picture. See Treehouse.grownAreas.
     @ViewBuilder
     private var treePicture: some View {
         if let image = NodeFactory.image(named: tree.img) {
-            Image(uiImage: image).resizable()
+            if let empty = NodeFactory.image(named: Treehouse.emptyTreePicture) {
+                let grown = placedRooms.map(\.key).filter { Treehouse.grownAreas[$0] != nil }.sorted()
+                ZStack {
+                    Image(uiImage: empty).resizable()
+                    ForEach(grown, id: \.self) { key in
+                        Image(uiImage: image).resizable()
+                            .mask { area(Treehouse.grownAreas[key] ?? []) }
+                            .transition(.opacity)
+                    }
+                }
+                .animation(.easeInOut(duration: 0.8), value: grown)
+            } else {
+                Image(uiImage: image).resizable()
+            }
         } else {
             LinearGradient(colors: [Color(hex: "#9CCFEA"), Color(hex: "#CFE8C0")], startPoint: .top, endPoint: .bottom)
+        }
+    }
+
+    /// A rectangle given in tree pixels, as a mask over the whole tree picture.
+    private func area(_ r: [Double]) -> some View {
+        GeometryReader { geo in
+            let k = geo.size.width / CGFloat(tree.w)
+            if r.count == 4 {
+                Rectangle()
+                    .frame(width: CGFloat(r[2] - r[0]) * k, height: CGFloat(r[3] - r[1]) * k)
+                    .offset(x: CGFloat(r[0]) * k, y: CGFloat(r[1]) * k)
+            }
         }
     }
 
@@ -113,7 +140,9 @@ struct HouseOverviewView: View {
 
     private func plaque(_ room: Room) -> some View {
         HStack(spacing: 6) {
-            if room.kind == .bedroom {
+            if room.kind == .bedroom, let look = store.avatar(of: room.ownerID) {
+                AvatarFace(look: look, size: 20)
+            } else if room.kind == .bedroom {
                 Circle()
                     .fill(Color(hex: avatarColor(room.ownerID)))
                     .frame(width: 18, height: 18)
@@ -137,7 +166,7 @@ struct HouseOverviewView: View {
 
     private func emptySpot(_ spot: TreeCatalog.Spot, s: CGFloat) -> some View {
         Button(action: onInvite) {
-            Label("Invite a friend", systemImage: "person.badge.plus")
+            Label("Room for a friend", systemImage: "person.badge.plus")
                 .font(.system(size: 13, weight: .bold, design: .rounded))
                 .foregroundStyle(Color(hex: "#5A3D29"))
                 .padding(.horizontal, 10).padding(.vertical, 6)
@@ -171,7 +200,16 @@ struct HouseOverviewView: View {
     @ViewBuilder
     private func character(_ member: String, at point: [Double], k: Double, s: CGFloat) -> some View {
         let look = Treehouse.look(forMemberIndex: store.lookIndex(of: member))
-        if let image = NodeFactory.image(named: look.id) {
+        if let avatar = store.avatar(of: member) {
+            // The character they made: a little wider than the design's three, to stand as tall.
+            let image = AvatarArt.image(avatar)
+            let width = CGFloat(112 * k) * s
+            let height = width * image.size.height / max(image.size.width, 1)
+            Image(uiImage: image).resizable()
+                .frame(width: width, height: height)
+                .position(x: point[0] * s, y: point[1] * s - height / 2)
+                .allowsHitTesting(false)
+        } else if let image = NodeFactory.image(named: look.id) {
             let width = CGFloat(105 * k) * s
             let height = width * image.size.height / max(image.size.width, 1)
             Image(uiImage: image).resizable()

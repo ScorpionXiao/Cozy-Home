@@ -39,17 +39,62 @@ struct CozyHouseApp: App {
     }
 }
 
+/// Decides what's on screen, following the onboarding design:
+///
+///     title screen → (first time: character creator) → (no treehouse yet: build or join one) → the game
+///
+/// Players who already have a character and a treehouse go from the title screen straight in.
 struct RootView: View {
     @EnvironmentObject var store: HouseStore
+    @State private var entered = false
+    /// The start screens stay up until they say they're done (even though the treehouse
+    /// opens in the background as soon as it's built, so the invite code can be shown).
+    @State private var inFlow = false
+
+    private var needsHome: Bool { store.house == nil && !store.loadingHouse }
 
     var body: some View {
-        Group {
-            if store.house != nil {
+        ZStack {
+            if !entered {
+                SplashView {
+                    inFlow = store.myLook == nil || needsHome
+                    entered = true
+                }
+                .transition(.opacity)
+            } else if store.editingCharacter {
+                // "Change my character" from My treehouses.
+                CharacterCreatorView(look: store.myLook ?? AvatarLook(), name: store.myLook == nil ? "" : store.myName,
+                                     onBack: { store.editingCharacter = false }) { look, name in
+                    store.setNickname(name)
+                    store.setLook(look)
+                    store.editingCharacter = false
+                }
+                .transition(.opacity)
+            } else if inFlow || store.addingHouse || needsHome {
+                OnboardingFlow(start: store.myLook == nil ? .character : .choose,
+                               canCancel: store.addingHouse && store.house != nil,
+                               onFinish: {
+                                   store.addingHouse = false
+                                   inFlow = false
+                               },
+                               onCancel: {
+                                   store.addingHouse = false
+                                   inFlow = false
+                               })
+                    .onAppear { inFlow = true }
+                    .transition(.opacity)
+            } else if store.house != nil {
                 HouseView()
+                    .transition(.opacity)
             } else {
-                LobbyView()
+                ClimbingView(look: store.myLook, treeName: "your treehouse")
+                    .transition(.opacity)
             }
         }
+        .animation(.easeInOut(duration: 0.3), value: entered)
+        .animation(.easeInOut(duration: 0.3), value: inFlow)
+        .animation(.easeInOut(duration: 0.3), value: store.editingCharacter)
+        .animation(.easeInOut(duration: 0.3), value: store.addingHouse)
         .task { await store.start() }
     }
 }

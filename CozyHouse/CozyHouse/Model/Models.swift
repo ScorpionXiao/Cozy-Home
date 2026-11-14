@@ -11,7 +11,7 @@ import Foundation
 //
 // `theme` holds which treehouse room picture the room uses ("deck", "cafe", "hollow", "pod",
 // "cottage", "basket"; see Treehouse.swift). Items: `rotation` 0 = as drawn, 1 = flipped left to right.
-//   cozyHouses/{CODE}/presence/{uid}          name, roomID, activity, updatedAt
+//   cozyHouses/{CODE}/presence/{uid}          name, roomID, activity, updatedAt, look:{skin, hair, ...} (see AvatarLook)
 //   cozyHouses/{CODE}/players/{uid}           coins, bag:{pieceID: count}   (your coins and storage, see Wallet)
 
 enum RoomKind: String {
@@ -106,6 +106,7 @@ struct PlayerPresence: Identifiable, Equatable {
     var roomID: String
     var activity: String                // "overview", "visiting", or "decorating" (Decorate is open right now)
     var updatedAt: Date
+    var look: AvatarLook? = nil         // the character they made (nil: made before the character creator)
 
     var isOnline: Bool { Date().timeIntervalSince(updatedAt) < GameConfig.presenceTimeout }
 }

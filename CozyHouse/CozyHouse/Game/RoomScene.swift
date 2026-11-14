@@ -13,6 +13,7 @@ struct RoomSnapshot: Equatable {
         let id: String
         let name: String
         let lookIndex: Int
+        var avatar: AvatarLook? = nil       // the character they made; nil = one of the design's three
         var thinking = false        // decorating right now: stands still with the thinking expression
     }
 }
@@ -267,15 +268,29 @@ final class RoomScene: SKScene {
             node.removeFromParent()
             visitors[id] = nil
         }
+        // Someone changed their character (or it just arrived): draw them again at the same spot.
+        var keptSpots: [String: CGPoint] = [:]
         for v in list {
-            visitors[v.id]?.thinking = v.thinking
+            guard let node = visitors[v.id] else { continue }
+            if node.avatar != v.avatar {
+                keptSpots[v.id] = node.floor
+                node.removeFromParent()
+                visitors[v.id] = nil
+            } else {
+                node.thinking = v.thinking
+            }
         }
         for v in list where visitors[v.id] == nil {
             let look = Treehouse.look(forMemberIndex: v.lookIndex)
-            let node = VisitorNode(art: NodeFactory.characterNode(look: look, name: v.name, camera: camera_), look: look)
+            let node = VisitorNode(art: NodeFactory.characterNode(look: look, avatar: v.avatar, name: v.name, camera: camera_),
+                                   look: look, avatar: v.avatar)
             node.thinking = v.thinking
-            let start = randomFreeCell()
-            node.floor = CGPoint(x: CGFloat(start.col) + 0.5, y: CGFloat(start.row) + 0.5)
+            if let spot = keptSpots[v.id] {
+                node.floor = spot
+            } else {
+                let start = randomFreeCell()
+                node.floor = CGPoint(x: CGFloat(start.col) + 0.5, y: CGFloat(start.row) + 0.5)
+            }
             node.target = node.floor
             node.idle = Double.random(in: 0.5...2)
             standingLayer.addChild(node)
@@ -389,15 +404,20 @@ final class VisitorNode: SKNode {
     var target = CGPoint.zero           // the square centre it's walking to right now
     var path: [CGPoint] = []            // the square centres after that
     var idle: Double = 0
-    var thinking = false
+    /// Decorating: stop right here and show the thinking picture (set from the scene's snapshot).
+    var thinking = false {
+        didSet { if thinking != oldValue { show(thinking ? .thinking : .front) } }
+    }
     private let walkSpeed: CGFloat = 1.4        // squares per second
     private let look: TreeCatalog.Look
+    let avatar: AvatarLook?
     private let body: SKSpriteNode?
     private let bodyWidth: CGFloat
     private var pose = CharacterPose.front
 
-    init(art: SKNode, look: TreeCatalog.Look) {
+    init(art: SKNode, look: TreeCatalog.Look, avatar: AvatarLook? = nil) {
         self.look = look
+        self.avatar = avatar
         body = art.childNode(withName: NodeFactory.characterBodyName) as? SKSpriteNode
         bodyWidth = body?.size.width ?? 0
         super.init()
@@ -444,9 +464,9 @@ final class VisitorNode: SKNode {
 
     private func show(_ new: CharacterPose) {
         guard new != pose, let body else { return }
-        pose = new
-        let art = NodeFactory.characterArt(look: look, pose: new)
+        let art = NodeFactory.characterArt(look: look, avatar: avatar, pose: new)
         guard let image = art.image else { return }
+        pose = new
         body.texture = SKTexture(image: image)
         body.size = CGSize(width: bodyWidth, height: bodyWidth * image.size.height / max(image.size.width, 1))
         body.xScale = art.mirrored ? -1 : 1

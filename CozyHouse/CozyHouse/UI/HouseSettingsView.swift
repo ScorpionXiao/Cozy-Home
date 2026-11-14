@@ -25,7 +25,7 @@ struct HouseSettingsView: View {
                         ShareLink("Send code to a teammate", item: "Join my Cozy House with code \(house.id)")
                         Button("Copy code") { UIPasteboard.general.string = house.id }
                     } footer: {
-                        Text("On the other phone, type this code under \"Join a house\". They get their own room on the tree automatically.")
+                        Text("On the other phone: Enter → Join a friend → type this code. They get their own room on the tree automatically.")
                     }
 
                     Section("Players (\(house.members.count)/\(house.maxPlayers))") {

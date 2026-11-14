@@ -182,6 +182,23 @@ enum Treehouse {
         })
     }
 
+    // MARK: A growing tree
+    //
+    // A new treehouse is drawn from the "empty" tree picture (same tree, same decks, but only the
+    // peach pod, the big deck and the café built). When a room is in use, its part of the full
+    // picture is shown on top, so a friend moving in makes their room appear on the tree.
+
+    /// The tree before friends move in (Assets.xcassets/Treehouse).
+    static let emptyTreePicture = "c2bg_tree_empty"
+
+    /// Where each of those rooms is painted, by tree spot: [left, top, right, bottom] in the tree
+    /// picture's own pixels (1024 x 2685). Everything that differs between the two pictures is inside.
+    static let grownAreas: [String: [Double]] = [
+        "home2": [-10, 1405, 465, 1855],        // the cottage
+        "home3": [560, 935, 965, 1385],         // the basket nook
+        "nook": [35, 585, 450, 1025],           // the reading nook
+    ]
+
     /// Character picture for the n-th member of a house (Sunny, Cardigan, Beanie, then around again).
     static func look(forMemberIndex i: Int) -> TreeCatalog.Look {
         catalog.looks[((i % catalog.looks.count) + catalog.looks.count) % catalog.looks.count]
