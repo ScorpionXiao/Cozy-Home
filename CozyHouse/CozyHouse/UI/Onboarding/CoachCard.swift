@@ -44,9 +44,8 @@ struct CoachCard: View {
                             .font(.system(size: 14, weight: .heavy, design: .rounded))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 16).frame(height: 38)
-                            .background(RoundedRectangle(cornerRadius: 14).fill(Color(hex: "#E9763D")))
+                            .background(RoundedRectangle(cornerRadius: 14).fill(Color(hex: "#E9763D")).shadow(color: ink, radius: 0, y: 3))
                             .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(ink, lineWidth: 2))
-                            .shadow(color: ink, radius: 0, y: 3)
                     }
                     .buttonStyle(.plain)
                     .padding(.top, 9)
@@ -55,9 +54,8 @@ struct CoachCard: View {
             .foregroundStyle(ink)
             .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 13)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 20).fill(Color(hex: "#FFF8EC")))
+            .background(RoundedRectangle(cornerRadius: 20).fill(Color(hex: "#FFF8EC")).shadow(color: Color(hex: "#5A3D29").opacity(0.25), radius: 0, y: 4))
             .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(Color(hex: "#5A3D29"), lineWidth: 2.5))
-            .shadow(color: Color(hex: "#5A3D29").opacity(0.25), radius: 0, y: 4)
             .accessibilityElement(children: .combine)
         }
     }
@@ -161,9 +159,8 @@ struct InviteSheet: View {
                         .font(.system(size: 16, weight: .heavy, design: .rounded))
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity).frame(height: 46)
-                        .background(RoundedRectangle(cornerRadius: 16).fill(Color(hex: "#E9763D")))
+                        .background(RoundedRectangle(cornerRadius: 16).fill(Color(hex: "#E9763D")).shadow(color: ink, radius: 0, y: 3))
                         .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(ink, lineWidth: 2))
-                        .shadow(color: ink, radius: 0, y: 3)
                 }
                 .buttonStyle(.plain)
                 ShareLink(item: "Come live in my treehouse in Cosy Home! House code: \(house.id)") {

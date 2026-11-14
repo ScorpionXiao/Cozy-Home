@@ -564,15 +564,17 @@ struct OnboardingFlow: View {
             }
         }
         .frame(width: 310)
-        .overlay {
+        // The real text field lies on the boxes with see-through text. It doesn't take taps
+        // itself: tapping anywhere on the boxes gives it the keyboard.
+        .background {
             TextField("", text: $code)
                 .keyboardType(.numberPad)
+                .textContentType(.oneTimeCode)
                 .focused($typing)
-                .foregroundStyle(.clear)
+                .foregroundColor(.clear)
                 .tint(.clear)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .contentShape(Rectangle())
-                .opacity(0.02)
+                .frame(width: 310, height: 64)
+                .allowsHitTesting(false)
                 .accessibilityLabel("House code")
                 .onChange(of: code) { _, new in
                     let clean = String(new.filter(\.isNumber).prefix(4))
@@ -580,6 +582,15 @@ struct OnboardingFlow: View {
                     lookup = nil
                     if clean.count == 4 { check() }
                 }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { typing = true }
+        .onAppear {
+            // Open the keyboard right away, once the screen has slid in.
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 450_000_000)
+                if lookup == nil, code.isEmpty { typing = true }
+            }
         }
     }
 

@@ -159,9 +159,8 @@ struct HouseOverviewView: View {
             }
         }
         .padding(.horizontal, 10).padding(.vertical, 6)
-        .background(Capsule().fill(Color(hex: "#FFFDF7")))
+        .background(Capsule().fill(Color(hex: "#FFFDF7")).shadow(color: .black.opacity(0.12), radius: 2, y: 2))
         .overlay(Capsule().strokeBorder(Color(hex: "#5A3D29"), lineWidth: 2))
-        .shadow(color: .black.opacity(0.12), radius: 2, y: 2)
     }
 
     private func emptySpot(_ spot: TreeCatalog.Spot, s: CGFloat) -> some View {

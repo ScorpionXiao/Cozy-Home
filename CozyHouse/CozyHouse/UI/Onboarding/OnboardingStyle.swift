@@ -270,10 +270,9 @@ struct OBPlaque: View {
             }
         }
         .padding(.horizontal, 18).padding(.top, 7).padding(.bottom, 6)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color(hex: "#FBEFD6")))
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color(hex: "#FBEFD6")).shadow(color: Color(hex: "#5A3D29").opacity(0.25), radius: 0, y: 3))
         .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color(hex: "#E7CFA4"), lineWidth: 1.5).padding(3.5))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color(hex: "#8A5A35"), lineWidth: 2.5))
-        .shadow(color: Color(hex: "#5A3D29").opacity(0.25), radius: 0, y: 3)
         .fixedSize()
         .frame(width: windowWidth - 12, alignment: .center)
         .offset(y: -18)

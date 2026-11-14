@@ -345,9 +345,8 @@ struct HouseView: View {
         .font(.system(size: 12, weight: .heavy, design: .rounded))
         .buttonStyle(BubbleButtonStyle())
         .padding(4)
-        .background(RoundedRectangle(cornerRadius: 16).fill(.white))
+        .background(RoundedRectangle(cornerRadius: 16).fill(.white).shadow(color: ink.opacity(0.15), radius: 0, y: 4))
         .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(ink, lineWidth: 2))
-        .shadow(color: ink.opacity(0.15), radius: 0, y: 4)
     }
 
     /// The wooden name sign used for the tree's and the rooms' titles.

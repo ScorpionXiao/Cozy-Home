@@ -230,9 +230,8 @@ struct StoreView: View {
             .disabled(!can)
         }
         .padding(.leading, 10).padding(.trailing, 7).padding(.vertical, 7)
-        .background(RoundedRectangle(cornerRadius: 18).fill(.white))
+        .background(RoundedRectangle(cornerRadius: 18).fill(.white).shadow(color: wood, radius: 0, y: 4))
         .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(wood, lineWidth: 2))
-        .shadow(color: wood, radius: 0, y: 4)
     }
 
     private func note(_ ware: Ware, owned: Bool) -> String {
