@@ -168,7 +168,7 @@ struct CharacterCreatorView: View {
             OB.gold.opacity(0.92).frame(width: 398, height: 76)
             ForEach(Array(Tab.allCases.enumerated()), id: \.element.id) { pair in
                 let on = tab == pair.element
-                Button { tab = pair.element } label: {
+                Button { Haptics.selection(); Sound.play("ui_tab"); tab = pair.element } label: {
                     OBIcon(name: pair.element.rawValue, size: 38, color: on ? OB.brown : OB.butter)
                         .frame(width: 66, height: 51)
                         .background(RoundedRectangle(cornerRadius: 13).fill(on ? OB.cream : .clear))
@@ -195,6 +195,8 @@ struct CharacterCreatorView: View {
 
     private func finish() {
         guard saveName() else { return }
+        Haptics.success()
+        Sound.play("ui_confirm")
         onDone(look, name)
     }
 
@@ -270,7 +272,11 @@ struct CharacterCreatorView: View {
     private func tile<Inside: View>(_ label: String, on: Bool, small: Bool = false, action: @escaping () -> Void,
                                     @ViewBuilder inside: () -> Inside) -> some View {
         let radius: CGFloat = small ? 16 : 18
-        return Button(action: action) {
+        return Button {
+            Haptics.selection()
+            Sound.play("ui_pop")
+            action()
+        } label: {
             inside()
                 .frame(width: small ? 62 : 77, height: small ? 58 : 69)
                 .background(RoundedRectangle(cornerRadius: radius).fill(OB.white))

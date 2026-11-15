@@ -102,6 +102,7 @@ struct HouseView: View {
         .animation(.easeOut(duration: 0.25), value: decorating)
         .animation(.easeOut(duration: 0.25), value: store.coachStep)
         .background(Color(hex: "#F5EFE3").ignoresSafeArea())
+        .onChange(of: musicTrack, initial: true) { _, track in Sound.shared.music(track) }
         .sheet(isPresented: $showSettings) {
             HouseSettingsView().environmentObject(store)
         }
@@ -153,12 +154,20 @@ struct HouseView: View {
 
     // MARK: - Top bar
 
+    /// The tree's tune at home, each room's own tune inside, the Store's while it's open.
+    private var musicTrack: Sound.Track {
+        if showStore { return .store }
+        guard let room = store.currentRoom else { return .tree }
+        return Sound.track(for: room)
+    }
+
     /// Back / people button, the name sign, and your coins (or Done while decorating).
     private var hud: some View {
         VStack(spacing: 6) {
             HStack(alignment: .top) {
                 if store.currentRoom != nil {
                     roundButton("chevron.left", label: "Back to the tree") {
+                        Sound.play("sfx_door_close")
                         decorating = false
                         store.enterRoom(nil)
                     }
@@ -171,6 +180,7 @@ struct HouseView: View {
                 Spacer(minLength: 4)
                 if decorating, store.currentRoom != nil {
                     Button {
+                        Sound.play("deco_off")
                         decorating = false
                         selectedID = nil
                     } label: {
@@ -256,9 +266,13 @@ struct HouseView: View {
     private func decorateButton(_ room: Room) -> some View {
         Button {
             if store.canEdit(room) {
+                Haptics.light()
+                Sound.play("deco_on")
                 showStore = false
                 decorating = true
             } else {
+                Haptics.warning()
+                Sound.play("ui_warn")
                 store.status = store.noPermissionMessage(for: room)
             }
         } label: {
@@ -299,6 +313,8 @@ struct HouseView: View {
 
     private func go(_ rooms: [Room], _ i: Int) {
         guard rooms.indices.contains(i) else { return }
+        Haptics.selection()
+        Sound.play("ui_swipe")
         if !store.canEdit(rooms[i]) { decorating = false }
         store.enterRoom(rooms[i].id)
     }
@@ -333,9 +349,11 @@ struct HouseView: View {
 
     private func selectionBubble(_ item: PlacedItem) -> some View {
         HStack(spacing: 2) {
-            Button("Flip") { store.flipItem(item) }
+            Button("Flip") { Haptics.selection(); Sound.play("deco_flip"); store.flipItem(item) }
                 .foregroundStyle(ink)
             Button("Put away") {
+                Haptics.light()
+                Sound.play("deco_putaway")
                 store.putAway(item)
                 selectedID = nil
                 selectionAnchor = nil
@@ -407,7 +425,7 @@ struct HouseView: View {
     }
 
     private func trayTabButton(_ tab: TrayTab, selected: TrayTab) -> some View {
-        Button { trayTab = tab } label: {
+        Button { Haptics.selection(); Sound.play("ui_tab"); trayTab = tab } label: {
             Text(tab.rawValue)
                 .font(.system(size: 12, weight: .heavy, design: .rounded))
                 .foregroundStyle(tab == selected ? .white : ink)
@@ -430,6 +448,7 @@ struct HouseView: View {
                     .foregroundStyle(Color(hex: "#7A746C"))
                     .multilineTextAlignment(.center)
                 Button("Visit the Store") {
+                    Sound.play("shop_open")
                     decorating = false
                     selectedID = nil
                     showStore = true
@@ -445,7 +464,14 @@ struct HouseView: View {
             ForEach(owned) { def in
                 trayTile(picture: def.assetName, name: def.name, selected: false,
                          count: store.wallet.count(def.id), price: nil) {
-                    if let id = store.addItem(def, to: room) { selectedID = id }
+                    if let id = store.addItem(def, to: room) {
+                        Haptics.light()
+                        Sound.play("deco_place")
+                        selectedID = id
+                    } else {
+                        Haptics.warning()
+                        Sound.play("ui_warn")
+                    }
                 }
             }
         }
@@ -457,12 +483,16 @@ struct HouseView: View {
         let base = Treehouse.roomInfo(forView: Treehouse.viewID(for: room))
         trayTile(picture: basePicture(room), name: (base?.label ?? "room").capitalized, selected: room.space.isEmpty,
                  count: 1, price: nil) {
+            Haptics.selection()
+            Sound.play("deco_space")
             store.setSpace(nil, for: room)
         }
         ForEach(Treehouse.kinds) { kind in
             trayTile(picture: kind.outside, name: kind.name, selected: room.space == kind.id,
                      count: 1, price: store.owns(kind) ? nil : kind.price) {
                 if store.owns(kind) {
+                    Haptics.success()
+                    Sound.play("deco_space")
                     store.setSpace(kind, for: room)
                 } else {
                     decorating = false
@@ -563,14 +593,18 @@ struct HouseView: View {
     }
 
     private func tap(_ tab: Tab) {
+        Haptics.selection()
         switch tab {
         case .store:
+            Sound.play(showStore ? "ui_sheet_down" : "shop_open")
             showStore.toggle()              // tapping Store again closes it
         case .tree:
+            Sound.play(store.currentRoom != nil ? "sfx_door_close" : "ui_tab")
             showStore = false
             decorating = false
             store.enterRoom(nil)
         case .activities:
+            Sound.play("ui_sheet_up")
             showStore = false
             comingSoon = tab
         }

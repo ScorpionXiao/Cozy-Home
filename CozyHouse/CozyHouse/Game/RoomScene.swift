@@ -73,6 +73,14 @@ final class RoomScene: SKScene {
 
     required init?(coder aDecoder: NSCoder) { fatalError("not used") }
 
+    /// SpriteKit starts an audio engine of its own for every scene it shows. The game's sound
+    /// all goes through `Sound`, so this one is never used: switch it off, so it doesn't
+    /// interrupt the music (a short burst of noise on the phone when entering a room).
+    override func didMove(to view: SKView) {
+        super.didMove(to: view)
+        audioEngine.stop()
+    }
+
     override func didChangeSize(_ oldSize: CGSize) {
         super.didChangeSize(oldSize)
         fitBoard()
@@ -189,6 +197,9 @@ final class RoomScene: SKScene {
             return
         }
         onSelect?(item.id)
+        Haptics.selection()
+        Sound.play("ui_pop")
+        Haptics.prepare()
         drag = Drag(item: item, start: p, origin: GridPoint(col: item.col, row: item.row))
     }
 
@@ -214,10 +225,22 @@ final class RoomScene: SKScene {
         origin = GridLogic.clamp(origin, size: def.footprint, grid: GridLogic.grid(of: surface, in: snap.room))
         guard origin != d.origin || !d.moved else { return }
         if !d.moved { onSelectionAnchor?(nil) }
+        let firstMove = !d.moved, wasValid = d.valid
         d.moved = true
         d.origin = origin
         d.valid = GridLogic.canPlace(def, at: origin, on: surface, room: snap.room, items: snap.items, ignoring: d.item.id)
         drag = d
+        // Lifted, then a tick per new square; a warning only as it turns red, not on every red square.
+        if firstMove {
+            Haptics.light()
+            Sound.play("deco_lift")
+        } else if wasValid && !d.valid {
+            Haptics.warning()
+            Sound.play("deco_blocked")
+        } else {
+            Haptics.selection()
+            Sound.play("deco_tick")
+        }
 
         // Redraw the piece at the preview spot.
         var preview = d.item
@@ -240,6 +263,10 @@ final class RoomScene: SKScene {
             placed.col = d.origin.col
             placed.row = d.origin.row
             onMove?(d.item, d.origin, d.item.surface)   // the store's update arrives right after and matches
+            Haptics.light()
+            Sound.play("deco_place")
+        } else if d.moved {
+            Sound.play("deco_return")
         }
         itemNodes[d.item.id] = (placed, makeNode(for: placed))
         updateSelectionHighlight()

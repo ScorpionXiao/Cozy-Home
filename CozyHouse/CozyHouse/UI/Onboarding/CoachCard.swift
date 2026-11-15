@@ -152,6 +152,8 @@ struct InviteSheet: View {
 
                 Button {
                     UIPasteboard.general.string = house.id
+                    Haptics.light()
+                    Sound.play("ui_copy")
                     store.status = "Code \(house.id) copied. Send it to a friend!"
                     onCopied()
                 } label: {

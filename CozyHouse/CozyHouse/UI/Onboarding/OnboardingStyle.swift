@@ -149,7 +149,10 @@ struct OBButton: View {
 struct OBBackButton: View {
     let action: () -> Void
     var body: some View {
-        Button(action: action) {
+        Button {
+            Sound.play("ui_back")
+            action()
+        } label: {
             Image(systemName: "chevron.left")
                 .font(.system(size: 19, weight: .heavy))
                 .foregroundStyle(OB.brown)

@@ -7,6 +7,9 @@ struct HouseSettingsView: View {
     @State private var nickname = ""
     @State private var houseName = ""
     @State private var confirmDelete = false
+    @AppStorage(Haptics.settingKey) private var hapticsOn = true
+    @AppStorage(Sound.musicKey) private var musicOn = true
+    @AppStorage(Sound.effectsKey) private var effectsOn = true
 
     var body: some View {
         NavigationStack {
@@ -23,7 +26,11 @@ struct HouseSettingsView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
                         ShareLink("Send code to a teammate", item: "Join my Cozy House with code \(house.id)")
-                        Button("Copy code") { UIPasteboard.general.string = house.id }
+                        Button("Copy code") {
+                            UIPasteboard.general.string = house.id
+                            Haptics.light()
+                            Sound.play("ui_copy")
+                        }
                     } footer: {
                         Text("On the other phone: Enter → Join a friend → type this code. They get their own room on the tree automatically.")
                     }
@@ -60,6 +67,12 @@ struct HouseSettingsView: View {
                         TextField("Nickname", text: $nickname)
                             .onSubmit { store.setNickname(nickname) }
                         Button("Save nickname") { store.setNickname(nickname) }
+                        Toggle("Music", isOn: $musicOn)
+                            .onChange(of: musicOn) { _, _ in Sound.shared.musicSettingChanged() }
+                        Toggle("Sound effects", isOn: $effectsOn)
+                            .onChange(of: effectsOn) { _, on in if on { Sound.play("ui_pop") } }
+                        Toggle("Vibration", isOn: $hapticsOn)
+                            .onChange(of: hapticsOn) { _, on in if on { Haptics.light() } }
                         Text("Player ID: \(store.uid.prefix(8))…")
                             .font(.caption2).foregroundStyle(.secondary)
                     }
@@ -71,7 +84,7 @@ struct HouseSettingsView: View {
                             Button("Save name") { store.renameHouse(houseName) }
                         }
                         Section {
-                            Button("Delete this house", role: .destructive) { confirmDelete = true }
+                            Button("Delete this house", role: .destructive) { Haptics.warning(); Sound.play("ui_warn"); confirmDelete = true }
                                 .disabled(store.busy)
                         } footer: {
                             Text("Removes the house, every room and all furniture for all players. This can't be undone.")
@@ -79,6 +92,8 @@ struct HouseSettingsView: View {
                     } else {
                         Section {
                             Button("Leave house", role: .destructive) {
+                                Haptics.warning()
+                                Sound.play("ui_warn")
                                 dismiss()
                                 Task { await store.leaveHouse() }
                             }
@@ -95,6 +110,7 @@ struct HouseSettingsView: View {
             .confirmationDialog("Delete \(store.house?.name ?? "this house") for everyone?",
                                 isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete house", role: .destructive) {
+                    Haptics.medium()
                     dismiss()
                     Task { await store.deleteHouse() }
                 }
