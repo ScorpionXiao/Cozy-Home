@@ -557,6 +557,11 @@ final class HouseStore: ObservableObject {
                     self.status = "You are no longer a member of house \(code)"
                     return
                 }
+                // A friend just moved in: their room grows on the tree.
+                if let old = self.house, old.id == house.id, house.members.count > old.members.count {
+                    Haptics.success()
+                    Sound.play("jg_movein")
+                }
                 self.house = house
                 self.loadingHouse = false
                 self.ensureSharedRooms(in: code)
@@ -886,6 +891,8 @@ final class HouseStore: ObservableObject {
     }
 
     private func handle(_ error: Error) {
+        Haptics.error()
+        Sound.play("ui_error")
         let ns = error as NSError
         if ns.domain == FirestoreErrorDomain, ns.code == 7 {            // PERMISSION_DENIED
             status = "Permission denied (are the new firestore.rules published? README Step 3)"

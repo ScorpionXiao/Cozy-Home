@@ -15,6 +15,7 @@ struct LobbyView: View {
             Form {
                 Section {
                     Button {
+                        Sound.play("ui_card")
                         onDone?()
                         store.editingCharacter = true
                     } label: {
@@ -48,6 +49,7 @@ struct LobbyView: View {
 
                 Section {
                     Button {
+                        Sound.play("ui_card")
                         onDone?()
                         store.addingHouse = true
                     } label: {
@@ -82,6 +84,12 @@ struct LobbyView: View {
         let current = house.id == store.house?.id
         let mine = house.ownerID == store.uid
         return Button {
+            if current {
+                Sound.play("ui_sheet_down")
+            } else {                    // climbing over to another tree
+                Haptics.selection()
+                Sound.play("sfx_ladder")
+            }
             store.switchHouse(to: house.id)
             onDone?()
         } label: {

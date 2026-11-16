@@ -53,6 +53,11 @@ struct RootView: View {
 
     private var needsHome: Bool { store.house == nil && !store.loadingHouse }
 
+    /// True while the game itself (HouseView) is on screen; it picks its own music then.
+    private var inHouse: Bool {
+        entered && !store.editingCharacter && !(inFlow || store.addingHouse || needsHome) && store.house != nil
+    }
+
     var body: some View {
         ZStack {
             if !entered {
@@ -96,5 +101,8 @@ struct RootView: View {
         .animation(.easeInOut(duration: 0.3), value: store.editingCharacter)
         .animation(.easeInOut(duration: 0.3), value: store.addingHouse)
         .task { await store.start() }
+        .onChange(of: inHouse, initial: true) { _, inside in
+            if !inside { Sound.shared.music(.title) }
+        }
     }
 }
