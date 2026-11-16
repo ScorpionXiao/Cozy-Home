@@ -1,6 +1,7 @@
 import SwiftUI
 
 /// House code, invite, players, nickname, max players, leave.
+/// Same controls as before, dressed in the treehouse colours (TreeStyle.swift).
 struct HouseSettingsView: View {
     @EnvironmentObject var store: HouseStore
     @Environment(\.dismiss) private var dismiss
@@ -13,81 +14,124 @@ struct HouseSettingsView: View {
             Form {
                 if let house = store.house {
                     Section {
-                        VStack(spacing: 6) {
-                            Text("House code").font(.headline)
+                        VStack(spacing: 12) {
+                            Text("House code").font(OB.title(17)).foregroundStyle(TH.brown)
                             Text(house.id)
-                                .font(.system(size: 44, weight: .bold, design: .monospaced))
-                                .kerning(4)
+                                .font(OB.title(44))
+                                .kerning(10)
+                                .foregroundStyle(TH.brown)
+                                .padding(.horizontal, 22).padding(.top, 8).padding(.bottom, 2)
+                                .background(RoundedRectangle(cornerRadius: 18).fill(TH.panel))
                                 .textSelection(.enabled)
                         }
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
+                        .padding(.vertical, 14)
                         ShareLink("Send code to a teammate", item: "Join my Cozy House with code \(house.id)")
+                            .font(OB.text(15))
                         Button("Copy code") { UIPasteboard.general.string = house.id }
+                            .font(OB.text(15))
                     } footer: {
-                        Text("On the other phone: Enter → Join a friend → type this code. They get their own room on the tree automatically.")
+                        footer("On the other phone: Enter → Join a friend → type this code. They get their own room on the tree automatically.")
                     }
+                    .listRowBackground(TH.card)
 
-                    Section("Players (\(house.members.count)/\(house.maxPlayers))") {
+                    Section {
                         ForEach(house.members, id: \.self) { member in
-                            HStack {
-                                Circle()
-                                    .fill(isOnline(member) ? Color.green : Color.secondary.opacity(0.3))
-                                    .frame(width: 8, height: 8)
-                                Text(member == store.uid ? "\(house.name(of: member)) (you)" : house.name(of: member))
+                            HStack(spacing: 10) {
+                                AvatarFace(look: store.avatar(of: member), size: 30,
+                                           fallback: Treehouse.look(forMemberIndex: store.lookIndex(of: member)).id)
+                                    .overlay(alignment: .bottomTrailing) {
+                                        Circle()
+                                            .fill(isOnline(member) ? TH.sage : TH.off)
+                                            .frame(width: 10, height: 10)
+                                            .overlay(Circle().strokeBorder(TH.card, lineWidth: 2))
+                                            .offset(x: 2, y: 2)
+                                    }
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(member == store.uid ? "\(house.name(of: member)) (you)" : house.name(of: member))
+                                        .font(OB.title(15, heavy: false))
+                                    if let room = whereIs(member) {
+                                        Text(room).font(OB.text(11.5)).foregroundStyle(TH.soft)
+                                    }
+                                }
                                 Spacer()
                                 if member == house.ownerID {
-                                    Text("Owner").font(.caption).foregroundStyle(.secondary)
-                                }
-                                if let room = whereIs(member) {
-                                    Text(room).font(.caption).foregroundStyle(.secondary)
+                                    Text("Owner")
+                                        .font(OB.text(11)).foregroundStyle(TH.butter)
+                                        .padding(.horizontal, 10).padding(.vertical, 3)
+                                        .background(Capsule().fill(TH.brown))
                                 }
                             }
+                            .padding(.vertical, 5)
                         }
                         if store.isOwner {
                             Stepper("Max players: \(house.maxPlayers)",
                                     value: Binding(get: { house.maxPlayers }, set: { store.setMaxPlayers($0) }),
                                     in: max(1, house.members.count)...max(GameConfig.maxPlayersLimit, house.members.count, house.maxPlayers))
+                                .font(OB.text(15))
                         }
+                    } header: {
+                        THHeader(text: "Players (\(house.members.count)/\(house.maxPlayers))")
                     }
+                    .listRowBackground(TH.card)
 
                     // Who may decorate: your bedroom (you decide) and, for the house owner, the shared rooms.
                     ForEach(store.rooms.filter { store.canManagePermissions(of: $0) }) { room in
                         permissionSection(room, house: house)
                     }
 
-                    Section("Me") {
+                    Section {
                         TextField("Nickname", text: $nickname)
+                            .font(OB.text(15))
                             .onSubmit { store.setNickname(nickname) }
                         Button("Save nickname") { store.setNickname(nickname) }
+                            .font(OB.text(15))
                         Text("Player ID: \(store.uid.prefix(8))…")
-                            .font(.caption2).foregroundStyle(.secondary)
+                            .font(OB.text(11)).foregroundStyle(TH.soft)
+                    } header: {
+                        THHeader(text: "Me")
                     }
+                    .listRowBackground(TH.card)
 
                     if store.isOwner {
-                        Section("House name") {
+                        Section {
                             TextField("House name", text: $houseName)
+                                .font(OB.text(15))
                                 .onSubmit { store.renameHouse(houseName) }
                             Button("Save name") { store.renameHouse(houseName) }
+                                .font(OB.text(15))
+                        } header: {
+                            THHeader(text: "House name")
                         }
+                        .listRowBackground(TH.card)
                         Section {
                             Button("Delete this house", role: .destructive) { confirmDelete = true }
+                                .font(OB.text(15))
+                                .foregroundStyle(TH.danger)
                                 .disabled(store.busy)
                         } footer: {
-                            Text("Removes the house, every room and all furniture for all players. This can't be undone.")
+                            footer("Removes the house, every room and all furniture for all players. This can't be undone.")
                         }
+                        .listRowBackground(TH.card)
                     } else {
                         Section {
                             Button("Leave house", role: .destructive) {
                                 dismiss()
                                 Task { await store.leaveHouse() }
                             }
+                            .font(OB.text(15))
+                            .foregroundStyle(TH.danger)
                         }
+                        .listRowBackground(TH.card)
                     }
                 }
             }
-            .navigationTitle("House")
-            .toolbar { Button("Done") { dismiss() } }
+            .thList()
+            // Our own title bar: the system one wraps the Done button in a glass ring.
+            .toolbar(.hidden, for: .navigationBar)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                THSheetHeader(title: "House") { dismiss() }
+            }
             .onAppear {
                 nickname = store.myName
                 houseName = store.house?.name ?? ""
@@ -101,6 +145,7 @@ struct HouseSettingsView: View {
                 Button("Cancel", role: .cancel) {}
             }
         }
+        .presentationBackground(TH.panel)
     }
 
     /// One switch per other player: on = they may decorate this room.
@@ -109,24 +154,37 @@ struct HouseSettingsView: View {
         let others = house.members.filter { $0 != store.uid && $0 != room.ownerID }
         Section {
             if others.isEmpty {
-                Text("No other players yet").foregroundStyle(.secondary)
+                Text("No other players yet").font(OB.text(14)).foregroundStyle(TH.soft)
             }
             ForEach(others, id: \.self) { member in
                 if room.kind == .shared && member == house.ownerID {
                     EmptyView()
                 } else {
-                    Toggle(house.name(of: member), isOn: Binding(
+                    Toggle(isOn: Binding(
                         get: { store.canEdit(room, player: member) },
-                        set: { store.setPermission($0, for: member, in: room) }))
+                        set: { store.setPermission($0, for: member, in: room) })) {
+                        HStack(spacing: 10) {
+                            AvatarFace(look: store.avatar(of: member), size: 26,
+                                       fallback: Treehouse.look(forMemberIndex: store.lookIndex(of: member)).id)
+                            Text(house.name(of: member)).font(OB.title(15, heavy: false))
+                        }
+                        .padding(.vertical, 4)
+                    }
+                    .tint(TH.sage)
                 }
             }
         } header: {
-            Text("Who can decorate \(store.displayName(of: room))")
+            THHeader(text: "Who can decorate \(store.displayName(of: room))")
         } footer: {
-            Text(room.kind == .bedroom
-                 ? "Only you can decorate your room unless you switch a player on here."
-                 : "Everyone can decorate shared rooms unless you switch a player off here.")
+            footer(room.kind == .bedroom
+                   ? "Only you can decorate your room unless you switch a player on here."
+                   : "Everyone can decorate shared rooms unless you switch a player off here.")
         }
+        .listRowBackground(TH.card)
+    }
+
+    private func footer(_ text: String) -> some View {
+        Text(text).font(OB.text(12)).foregroundStyle(TH.soft)
     }
 
     private func isOnline(_ uid: String) -> Bool {

@@ -127,17 +127,20 @@ enum NodeFactory {
             top = sprite.size.height
         }
 
+        // Name tag in the onboarding look: Quicksand, brown on cream, thin honey edge.
+        _ = OB.text(1)                                  // makes sure the onboarding fonts are registered
+        let tagFont = UIFont(name: "QuicksandLight-SemiBold", size: 12) != nil ? "QuicksandLight-SemiBold" : "AvenirNext-Bold"
         let label = SKLabelNode(text: name)
-        label.fontName = "AvenirNext-Bold"
+        label.fontName = tagFont
         label.fontSize = width * 0.2
-        label.fontColor = SKColor(hex: "#3B3D40")
+        label.fontColor = SKColor(hex: "#996C42")
         label.verticalAlignmentMode = .center
         let tagH = width * 0.3
         label.position = CGPoint(x: 0, y: top + tagH / 2 + 6)
         let tag = SKShapeNode(rect: CGRect(x: -label.frame.width / 2 - 14, y: top + 6,
                                            width: label.frame.width + 28, height: tagH), cornerRadius: tagH / 2)
-        tag.fillColor = SKColor(hex: "#FFFDF7")
-        tag.strokeColor = SKColor(hex: "#5A3D29")
+        tag.fillColor = SKColor(hex: "#FFFBF0")
+        tag.strokeColor = SKColor(hex: "#DFBA72")
         tag.lineWidth = 3
         node.addChild(tag)
         node.addChild(label)
@@ -170,7 +173,9 @@ enum NodeFactory {
             switch pose {
             case .front, .sideRight: return (AvatarArt.image(avatar), false)
             case .sideLeft: return (AvatarArt.image(avatar), true)
-            case .back: return (AvatarArt.image(avatar, .back), false)
+            // Walking toward the back wall: keep facing us. The layers have no back of the head
+            // (taking the face off left a bald, blank face), so the character doesn't turn round.
+            case .back: return (AvatarArt.image(avatar), false)
             case .thinking: return (AvatarArt.image(avatar, .thinking), false)
             }
         }

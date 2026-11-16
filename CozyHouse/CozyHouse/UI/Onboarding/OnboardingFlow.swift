@@ -11,7 +11,8 @@ struct SplashView: View {
     private var failed: Bool { !store.ready && !store.status.hasPrefix("Starting") }
 
     var body: some View {
-        Artboard {
+        Artboard(background: .clear) {
+            SkyClouds(clouds: SkyClouds.title)
             picture("ob_logo", height: 343).at(12, 145)
             picture("ob_char_bun", height: 111).at(153, 70)
             picture("ob_char_curly", height: 110).at(37, 439)
@@ -32,6 +33,7 @@ struct SplashView: View {
                     .box(42, 725, 317, 87)
             }
         }
+        .background(SkyGradient().ignoresSafeArea())
         .accessibilityLabel("Cosy Home")
     }
 

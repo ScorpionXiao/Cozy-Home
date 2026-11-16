@@ -55,20 +55,20 @@ struct StoreView: View {
     @State private var aisle: String? = StoreView.aisles.first?.id
     @State private var pick: Ware?
 
-    private let brown = Color(hex: "#4A2F1C")
-    private let wood = Color(hex: "#5A3D29")
-    private let paper = Color(hex: "#FBF4E9")
-    private let accent = Color(hex: "#E9763D")
+    // Rumik's onboarding colours (see TreeStyle.swift): a light honey sheet with cream cards.
+    private let brown = TH.brown
+    private let wood = TH.honey
+    private let paper = TH.panel
+    private let accent = TH.brown
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             // The "Store" tab sticking up from the sheet's top-left corner.
             Text("Store")
-                .font(.system(size: 24, weight: .heavy, design: .rounded))
+                .font(OB.title(26))
                 .foregroundStyle(brown)
-                .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 6)
-                .background(UnevenRoundedRectangle(topLeadingRadius: 22, topTrailingRadius: 22).fill(paper))
-                .overlay(UnevenRoundedRectangle(topLeadingRadius: 22, topTrailingRadius: 22).strokeBorder(wood, lineWidth: 2))
+                .padding(.horizontal, 24).padding(.top, 14).padding(.bottom, 6)
+                .background(UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24).fill(paper))
                 .offset(y: 2)
                 .zIndex(1)
 
@@ -77,26 +77,26 @@ struct StoreView: View {
                     Spacer()
                     CoinPill(coins: store.wallet.coins)
                     Button(action: onClose) {
-                        Image(systemName: "xmark").font(.system(size: 15, weight: .bold)).foregroundStyle(brown)
-                            .frame(width: 30, height: 30)
+                        Image(systemName: "xmark").font(.system(size: 14, weight: .bold)).foregroundStyle(brown)
+                            .frame(width: 32, height: 32)
+                            .background(Circle().fill(TH.card))
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Close")
                 }
-                .padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 6)
+                .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 10)
 
                 HStack(spacing: 0) {
                     aisleList
-                    Rectangle().fill(Color(hex: "#E7D7BF")).frame(width: 2)
+                    Rectangle().fill(wood).frame(width: 2)
                     shelves
                 }
             }
-            .background(UnevenRoundedRectangle(topTrailingRadius: 22).fill(paper))
-            .overlay(UnevenRoundedRectangle(topTrailingRadius: 22).strokeBorder(wood, lineWidth: 2))
+            .background(UnevenRoundedRectangle(topTrailingRadius: 26).fill(paper).shadow(color: TH.shadow, radius: 12, y: -4))
             .overlay(alignment: .bottom) {
                 if let pick {
                     buyBar(pick)
-                        .padding(10)
+                        .padding(14)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
@@ -108,52 +108,52 @@ struct StoreView: View {
 
     private var aisleList: some View {
         ScrollView(showsIndicators: false) {
-            VStack(spacing: 3) {
+            VStack(spacing: 6) {
                 ForEach(Self.aisles) { a in
                     Button { withAnimation { aisle = a.id } } label: {
-                        VStack(spacing: 2) {
+                        VStack(spacing: 4) {
                             picture(a.icon).frame(width: 56, height: 40)
-                            Text(a.name).font(.system(size: 13, weight: .heavy, design: .rounded))
+                            Text(a.name).font(OB.text(13))
                         }
-                        .foregroundStyle(aisle == a.id ? Color(hex: "#D9653B") : brown)
+                        .foregroundStyle(aisle == a.id ? brown : TH.soft)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 7)
-                        .background(RoundedRectangle(cornerRadius: 10).fill(aisle == a.id ? Color(hex: "#F7DFCB") : .clear))
+                        .padding(.vertical, 10)
+                        .background(RoundedRectangle(cornerRadius: 14).fill(aisle == a.id ? TH.card : .clear))
                         .overlay(alignment: .leading) {
                             if aisle == a.id {
-                                Capsule().fill(Color(hex: "#D9653B")).frame(width: 4).padding(.vertical, 6).offset(x: -7)
+                                Capsule().fill(brown).frame(width: 4).padding(.vertical, 8).offset(x: -7)
                             }
                         }
                     }
                     .buttonStyle(.plain)
                 }
             }
-            .padding(.leading, 10).padding(.trailing, 6).padding(.bottom, 20)
+            .padding(.leading, 14).padding(.trailing, 8).padding(.bottom, 24)
         }
-        .frame(width: 94)
+        .frame(width: 102)
     }
 
     // MARK: Shelves (right)
 
     private var shelves: some View {
         ScrollView(showsIndicators: false) {
-            LazyVStack(alignment: .leading, spacing: 10) {
+            LazyVStack(alignment: .leading, spacing: 18) {
                 ForEach(Self.aisles) { a in
-                    VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 14) {
                         Text(a.name)
-                            .font(.system(size: 22, weight: .heavy, design: .rounded))
+                            .font(OB.title(22))
                             .foregroundStyle(brown)
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 7), count: 3), spacing: 12) {
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 18) {
                             ForEach(a.wares) { ware in card(ware) }
                         }
-                        Rectangle().fill(Color(hex: "#EADCC6")).frame(height: 2).padding(.top, 6)
+                        THLine().stroke(wood, style: StrokeStyle(lineWidth: 2, dash: [6, 5])).frame(height: 2).padding(.top, 6)
                     }
                     .id(a.id)
                 }
             }
             .scrollTargetLayout()
-            .padding(.leading, 12).padding(.trailing, 10)
-            .padding(.bottom, pick == nil ? 24 : 96)
+            .padding(.leading, 16).padding(.trailing, 16).padding(.top, 4)
+            .padding(.bottom, pick == nil ? 28 : 108)
         }
         // The aisle list follows the shelf as it scrolls, and tapping an aisle jumps to it.
         .scrollPosition(id: $aisle, anchor: .top)
@@ -161,29 +161,29 @@ struct StoreView: View {
 
     private func card(_ ware: Ware) -> some View {
         Button { pick = pick == ware ? nil : ware } label: {
-            VStack(spacing: 3) {
-                RoundedRectangle(cornerRadius: 14)
-                    .fill(pick == ware ? Color(hex: "#FBE3D3") : Color(hex: "#F5E4CF"))
+            VStack(spacing: 6) {
+                RoundedRectangle(cornerRadius: 18)
+                    .fill(pick == ware ? TH.butter : TH.card)
                     .aspectRatio(1, contentMode: .fit)
-                    .overlay(picture(ware.picture).padding(9))
-                    .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(pick == ware ? Color(hex: "#D9653B") : .clear, lineWidth: 2))
+                    .overlay(picture(ware.picture).padding(12))
+                    .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(pick == ware ? wood : .clear, lineWidth: 3))
                     .overlay(alignment: .topTrailing) {
                         if let badge = badge(ware) {
                             Text(badge)
-                                .font(.system(size: 10, weight: .heavy, design: .rounded))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 5).padding(.vertical, 1)
-                                .background(Capsule().fill(wood))
+                                .font(OB.title(11))
+                                .foregroundStyle(TH.butter)
+                                .padding(.horizontal, 6).padding(.vertical, 1)
+                                .background(Capsule().fill(brown))
                                 .padding(5)
                         }
                     }
                 Text(ware.name)
-                    .font(.system(size: 12, weight: .heavy, design: .rounded))
+                    .font(OB.title(12.5, heavy: false))
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
                 HStack(spacing: 4) {
                     CoinDot(size: 13)
-                    Text("\(ware.price)").font(.system(size: 13, weight: .heavy, design: .rounded))
+                    Text("\(ware.price)").font(OB.title(13))
                 }
             }
             .foregroundStyle(brown)
@@ -207,31 +207,29 @@ struct StoreView: View {
         let owned: Bool = { if case .kind(let k) = ware { return store.owns(k) } else { return false } }()
         let short = ware.price - store.wallet.coins
         let can = !owned && short <= 0 && store.walletLoaded
-        return HStack(spacing: 10) {
+        return HStack(spacing: 12) {
             picture(ware.picture).frame(width: 44, height: 40)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(ware.name).font(.system(size: 14, weight: .heavy, design: .rounded)).foregroundStyle(brown).lineLimit(1)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(ware.name).font(OB.title(15)).foregroundStyle(brown).lineLimit(1)
                 Text(note(ware, owned: owned))
-                    .font(.system(size: 11, weight: .bold, design: .rounded)).foregroundStyle(Color(hex: "#8A6240")).lineLimit(2)
+                    .font(OB.text(11.5)).foregroundStyle(TH.soft).lineLimit(2)
             }
             Spacer(minLength: 0)
             Button { buy(ware) } label: {
                 HStack(spacing: 6) {
                     if can { CoinDot(size: 13) }
                     Text(owned ? "Yours" : (short > 0 ? "Need \(short) more" : "\(ware.price) · Buy"))
-                        .font(.system(size: 13.5, weight: .heavy, design: .rounded))
+                        .font(OB.title(14)).padding(.top, 2)
                 }
-                .foregroundStyle(can ? .white : Color(hex: "#7A6A58"))
-                .padding(.horizontal, 13).frame(height: 38)
-                .background(RoundedRectangle(cornerRadius: 14).fill(can ? accent : Color(hex: "#EADCC6")))
-                .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(wood, lineWidth: 2))
+                .foregroundStyle(can ? TH.butter : TH.card)
+                .padding(.horizontal, 14).frame(height: 40)
+                .background(RoundedRectangle(cornerRadius: 15).fill(can ? accent : TH.off))
             }
             .buttonStyle(.plain)
             .disabled(!can)
         }
-        .padding(.leading, 10).padding(.trailing, 7).padding(.vertical, 7)
-        .background(RoundedRectangle(cornerRadius: 18).fill(.white).shadow(color: wood, radius: 0, y: 4))
-        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(wood, lineWidth: 2))
+        .padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 10)
+        .thCard(radius: 20)
     }
 
     private func note(_ ware: Ware, owned: Bool) -> String {
@@ -278,11 +276,22 @@ struct CoinPill: View {
         HStack(spacing: 5) {
             CoinDot(size: 16)
             Text(coins.formatted())
-                .font(.system(size: 14, weight: .heavy, design: .rounded))
-                .foregroundStyle(Color(hex: "#4A2F1C"))
+                .font(OB.title(15))
+                .foregroundStyle(TH.brown)
+                .padding(.top, 2)
         }
-        .padding(.leading, 7).padding(.trailing, 10).frame(height: 30)
-        .background(Capsule().fill(Color(hex: "#FFF3DF")))
-        .overlay(Capsule().strokeBorder(Color(hex: "#5A3D29"), lineWidth: 2))
+        .padding(.leading, 8).padding(.trailing, 13).frame(height: 34)
+        .background(Capsule().fill(TH.card))
+        .overlay(Capsule().strokeBorder(TH.honey, lineWidth: 2))
+    }
+}
+
+/// A straight line across (for the dashed shelf dividers).
+struct THLine: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: rect.minX, y: rect.midY))
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+        return p
     }
 }

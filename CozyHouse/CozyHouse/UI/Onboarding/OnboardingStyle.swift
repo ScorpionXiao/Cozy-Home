@@ -384,3 +384,71 @@ struct ClimbingView: View {
         .ignoresSafeArea()
     }
 }
+
+// MARK: - Blue sky with white clouds (title screen and character creator)
+
+/// The sky behind the title screen and the character creator: the soft blue of the recoloured
+/// tree picture, a little deeper at the top. Fills the whole phone (put it behind the Artboard).
+struct SkyGradient: View {
+    var body: some View {
+        LinearGradient(stops: [
+            .init(color: Color(hex: "#A8D2E8"), location: 0),
+            .init(color: Color(hex: "#B9DBEC"), location: 0.55),
+            .init(color: Color(hex: "#D7ECF4"), location: 1),
+        ], startPoint: .top, endPoint: .bottom)
+    }
+}
+
+/// One puffy cloud, drawn in a 100-wide box (it pokes a little above and below its frame).
+struct CloudShape: Shape {
+    private static let blobs: [(x: CGFloat, y: CGFloat, r: CGFloat)] = [(22, 30, 20), (44, 20, 24), (68, 24, 20), (84, 33, 15), (12, 36, 12)]
+
+    func path(in rect: CGRect) -> Path {
+        let k = rect.width / 100
+        var p = Path()
+        for b in Self.blobs {
+            p.addEllipse(in: CGRect(x: rect.minX + (b.x - b.r) * k, y: rect.minY + (b.y - b.r) * k, width: 2 * b.r * k, height: 2 * b.r * k))
+        }
+        p.addRoundedRect(in: CGRect(x: rect.minX + 8 * k, y: rect.minY + 30 * k, width: 82 * k, height: 16 * k),
+                         cornerSize: CGSize(width: 8 * k, height: 8 * k))
+        return p
+    }
+}
+
+/// A white cloud with a pale blue shadow underneath (no outline).
+struct Cloud: View {
+    let width: CGFloat
+    var opacity: Double = 1
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            CloudShape().fill(Color(hex: "#E3F0F6")).offset(y: 3 * width / 100)
+            CloudShape().fill(Color.white)
+        }
+        .frame(width: width, height: width * 0.5)
+        .opacity(opacity)
+    }
+}
+
+/// Clouds placed on the 402 x 874 board: (x, y, width, opacity), in the design's numbers.
+struct SkyClouds: View {
+    let clouds: [(x: CGFloat, y: CGFloat, width: CGFloat, opacity: Double)]
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Color.clear.frame(width: OB.board.width, height: OB.board.height)
+            ForEach(clouds.indices, id: \.self) { i in
+                Cloud(width: clouds[i].width, opacity: clouds[i].opacity)
+                    .at(clouds[i].x, clouds[i].y)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    /// The title screen: clouds around the logo, and a bank of clouds under the Enter button.
+    static let title: [(x: CGFloat, y: CGFloat, width: CGFloat, opacity: Double)] = [
+        (-30, 46, 150, 1), (268, 30, 120, 0.95), (316, 262, 92, 0.9), (-26, 300, 96, 0.9), (150, 548, 86, 0.75),
+        (300, 612, 110, 1), (-40, 662, 130, 1), (-20, 812, 170, 1), (150, 830, 150, 1), (290, 800, 160, 1),
+    ]
+}

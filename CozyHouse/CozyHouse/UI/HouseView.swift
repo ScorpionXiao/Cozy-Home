@@ -34,10 +34,11 @@ struct HouseView: View {
 
     enum TrayTab: String { case furniture = "Furniture", space = "Space" }
 
-    private let ink = Color(hex: "#3B3D40")
-    private let wood = Color(hex: "#5A3D29")
-    private let cream = Color(hex: "#FFFDF7")
-    private let accent = Color(hex: "#E9763D")
+    // Rumik's onboarding colours (see TreeStyle.swift).
+    private let ink = TH.brown
+    private let wood = TH.honey
+    private let cream = TH.card
+    private let accent = TH.brown
     private let tabBarHeight: CGFloat = 64
 
     var body: some View {
@@ -71,15 +72,15 @@ struct HouseView: View {
                           },
                           onInvite: { showInvite = true })
                     .environmentObject(store)
-                    .padding(.horizontal, 12)
-                    .padding(.top, 104)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 112)
                     .padding(.bottom, tabBarHeight + 30)
                     .frame(maxHeight: .infinity, alignment: store.currentRoom == nil ? .bottom : .top)
                     .transition(.opacity)
             }
 
             if showStore {
-                Color(hex: "#281E14").opacity(0.12)
+                Color(hex: "#5A3C1E").opacity(0.14)
                     .ignoresSafeArea()
                     .onTapGesture { showStore = false }
                 GeometryReader { geo in
@@ -101,7 +102,7 @@ struct HouseView: View {
         .animation(.easeOut(duration: 0.25), value: showStore)
         .animation(.easeOut(duration: 0.25), value: decorating)
         .animation(.easeOut(duration: 0.25), value: store.coachStep)
-        .background(Color(hex: "#F5EFE3").ignoresSafeArea())
+        .background(TH.page.ignoresSafeArea())
         .sheet(isPresented: $showSettings) {
             HouseSettingsView().environmentObject(store)
         }
@@ -116,9 +117,19 @@ struct HouseView: View {
             .environmentObject(store)
         }
         .sheet(item: $comingSoon) { tab in
-            ContentUnavailableView(tab.rawValue, systemImage: tab.icon,
-                                   description: Text("Coming soon."))
-                .presentationDetents([.medium])
+            VStack(spacing: 10) {
+                Image(systemName: tab.icon)
+                    .font(.system(size: 34, weight: .semibold))
+                    .foregroundStyle(TH.brown)
+                    .frame(width: 76, height: 76)
+                    .background(Circle().fill(TH.card))
+                    .overlay(Circle().strokeBorder(TH.honey, lineWidth: 2))
+                Text(tab.rawValue).font(OB.title(26)).foregroundStyle(TH.brown)
+                Text("Coming soon.").font(OB.text(15)).foregroundStyle(TH.soft)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .presentationDetents([.medium])
+            .presentationBackground(TH.panel)
         }
         .onAppear {
             holder.scene.onSelect = { id in selectedID = id }
@@ -155,7 +166,7 @@ struct HouseView: View {
 
     /// Back / people button, the name sign, and your coins (or Done while decorating).
     private var hud: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 12) {
             HStack(alignment: .top) {
                 if store.currentRoom != nil {
                     roundButton("chevron.left", label: "Back to the tree") {
@@ -174,12 +185,7 @@ struct HouseView: View {
                         decorating = false
                         selectedID = nil
                     } label: {
-                        Text("Done")
-                            .font(.system(size: 15, weight: .heavy, design: .rounded))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 14).frame(height: 34)
-                            .background(RoundedRectangle(cornerRadius: 12).fill(accent))
-                            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(wood, lineWidth: 2))
+                        THButtonLabel(title: "Done", size: 16, height: 36)
                     }
                     .buttonStyle(.plain)
                 } else {
@@ -201,39 +207,39 @@ struct HouseView: View {
                 statusText          // (the guide card sits here while it's showing)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.top, 4)
-        .padding(.bottom, decorating ? 0 : tabBarHeight + 14)
+        .padding(.horizontal, 20)
+        .padding(.top, 10)
+        .padding(.bottom, decorating ? 0 : tabBarHeight + 22)
     }
 
     @ViewBuilder
     private var nameSign: some View {
         if let room = store.currentRoom {
-            VStack(spacing: 2) {
+            VStack(spacing: 4) {
                 Text(store.displayName(of: room))
-                    .font(.system(size: 18, weight: .heavy, design: .rounded)).lineLimit(1)
+                    .font(OB.title(19)).lineLimit(1)
                     .minimumScaleFactor(0.7)
                 if let line = store.statusLine(for: room) {
-                    Text(line).font(.system(size: 11, weight: .semibold, design: .rounded))
-                        .foregroundStyle(Color(hex: "#7A746C")).lineLimit(1)
+                    Text(line).font(OB.text(11))
+                        .foregroundStyle(TH.soft).lineLimit(1)
                 }
             }
             .foregroundStyle(ink)
-            .padding(.horizontal, 16).padding(.vertical, 7)
+            .padding(.horizontal, 24).padding(.vertical, 11)
             .background(sign)
         } else {
             // Tap the tree's name to see all your houses, switch, or join/create another.
             Button { showHouses = true } label: {
-                VStack(spacing: 2) {
+                VStack(spacing: 4) {
                     Text(store.house?.name ?? "Maple Tree")
-                        .font(.system(size: 22, weight: .heavy, design: .rounded)).lineLimit(1)
+                        .font(OB.title(21)).lineLimit(1)
                         .minimumScaleFactor(0.7)
                     Text(store.myHouses.count > 1 ? "\(store.myHouses.count) TREES · TAP TO SWITCH" : "OUR TREE · \(store.house?.id ?? "")")
-                        .font(.system(size: 10, weight: .bold, design: .rounded))
-                        .foregroundStyle(Color(hex: "#7A746C"))
+                        .font(OB.text(10)).kerning(1.4)
+                        .foregroundStyle(TH.soft)
                 }
                 .foregroundStyle(ink)
-                .padding(.horizontal, 18).padding(.vertical, 8)
+                .padding(.horizontal, 26).padding(.vertical, 12)
                 .background(sign)
             }
             .buttonStyle(.plain)
@@ -246,8 +252,7 @@ struct HouseView: View {
                 .font(.system(size: 16, weight: .bold))
                 .foregroundStyle(ink)
                 .frame(width: 42, height: 42)
-                .background(Circle().fill(cream))
-                .overlay(Circle().strokeBorder(wood, lineWidth: 2))
+                .background(Circle().fill(TH.panel).shadow(color: TH.shadow, radius: 6, y: 3))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -262,12 +267,15 @@ struct HouseView: View {
                 store.status = store.noPermissionMessage(for: room)
             }
         } label: {
-            Label("Decorate", systemImage: store.canEdit(room) ? "paintbrush.fill" : "lock.fill")
-                .font(.system(size: 15, weight: .bold, design: .rounded))
-                .foregroundStyle(.white)
-                .padding(.horizontal, 16).padding(.vertical, 10)
-                .background(Capsule().fill(store.canEdit(room) ? accent : Color.gray))
-                .overlay(Capsule().strokeBorder(wood, lineWidth: 2))
+            HStack(spacing: 7) {
+                Image(systemName: store.canEdit(room) ? "paintbrush.fill" : "lock.fill")
+                    .font(.system(size: 14, weight: .bold))
+                Text("Decorate").font(OB.title(17)).padding(.top, 2)
+            }
+            .foregroundStyle(store.canEdit(room) ? TH.butter : TH.card)
+            .padding(.horizontal, 22).frame(height: 48)
+            .background(Capsule().fill(store.canEdit(room) ? TH.brown : TH.off).shadow(color: TH.shadow, radius: 8, y: 4))
+            .accessibilityLabel("Decorate")
         }
         .buttonStyle(.plain)
     }
@@ -293,8 +301,9 @@ struct HouseView: View {
         }
         .font(.title3)
         .foregroundStyle(ink)
-        .padding(.horizontal, 10).padding(.vertical, 4)
-        .background(Capsule().fill(cream.opacity(0.85)))
+        .padding(.horizontal, 16).padding(.vertical, 7)
+        .background(Capsule().fill(cream.opacity(0.92)))
+        .overlay(Capsule().strokeBorder(wood, lineWidth: 1.5))
     }
 
     private func go(_ rooms: [Room], _ i: Int) {
@@ -340,31 +349,33 @@ struct HouseView: View {
                 selectedID = nil
                 selectionAnchor = nil
             }
-            .foregroundStyle(Color(hex: "#C4552A"))
+            .foregroundStyle(TH.danger)
         }
-        .font(.system(size: 12, weight: .heavy, design: .rounded))
+        .font(OB.title(14, heavy: false))
         .buttonStyle(BubbleButtonStyle())
-        .padding(4)
-        .background(RoundedRectangle(cornerRadius: 16).fill(.white).shadow(color: ink.opacity(0.15), radius: 0, y: 4))
-        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(ink, lineWidth: 2))
+        .padding(6)
+        .thCard(radius: 18)
     }
 
     /// The wooden name sign used for the tree's and the rooms' titles.
     private var sign: some View {
-        RoundedRectangle(cornerRadius: 10)
-            .fill(Color(hex: "#F6E7C8"))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(wood, lineWidth: 2.5))
-            .shadow(color: .black.opacity(0.15), radius: 2, y: 2)
+        // A cream card with a thin honey edge, turned a little like the onboarding's cards.
+        RoundedRectangle(cornerRadius: 18)
+            .fill(TH.card)
+            .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(TH.honey, lineWidth: 2))
+            .shadow(color: TH.shadow, radius: 8, y: 4)
+            .rotationEffect(.degrees(-2))
     }
 
     private var statusText: some View {
         Text(store.status)
-            .font(.caption)
+            .font(OB.text(13))
             .foregroundStyle(ink)
             .lineLimit(2)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(Capsule().fill(cream.opacity(0.85)))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 9)
+            .background(Capsule().fill(cream.opacity(0.92)))
+            .overlay(Capsule().strokeBorder(wood, lineWidth: 1.5))
             .padding(.bottom, 6)
     }
 
@@ -375,33 +386,34 @@ struct HouseView: View {
     private func decorateSheet(_ room: Room) -> some View {
         let mine = room.kind == .bedroom && room.ownerID == store.uid
         let tab = mine ? trayTab : .furniture
-        return VStack(spacing: 8) {
-            Capsule().fill(Color(hex: "#DDD3C3")).frame(width: 40, height: 5)
+        return VStack(spacing: 12) {
+            Capsule().fill(TH.honey).frame(width: 40, height: 5)
             HStack(spacing: 6) {
-                Text("Decorate").font(.system(size: 16, weight: .heavy, design: .rounded))
+                Text("Decorate").font(OB.title(19))
                 Spacer()
                 trayTabButton(.furniture, selected: tab)
                 if mine { trayTabButton(.space, selected: tab) }       // your own room only
             }
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
+                HStack(spacing: 12) {
                     if tab == .space {
                         spaceTiles(room)
                     } else {
                         furnitureTiles(room)
                     }
                 }
-                .padding(.top, 7)
+                .padding(.top, 8).padding(.horizontal, 2)
             }
-            .frame(height: 92)
+            .frame(height: 104)
         }
         .foregroundStyle(ink)
-        .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 6)
+        .padding(.horizontal, 22).padding(.top, 12).padding(.bottom, 14)
         .frame(maxWidth: .infinity)
         .background(
-            UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24)
-                .fill(.white)
-                .overlay(UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24).strokeBorder(ink, lineWidth: 2))
+            // The light honey panel with cream tiles, as in the character creator.
+            UnevenRoundedRectangle(topLeadingRadius: 30, topTrailingRadius: 30)
+                .fill(TH.panel)
+                .shadow(color: TH.shadow, radius: 12, y: -4)
                 .padding(.bottom, -4)
                 .ignoresSafeArea(edges: .bottom))
     }
@@ -409,11 +421,11 @@ struct HouseView: View {
     private func trayTabButton(_ tab: TrayTab, selected: TrayTab) -> some View {
         Button { trayTab = tab } label: {
             Text(tab.rawValue)
-                .font(.system(size: 12, weight: .heavy, design: .rounded))
-                .foregroundStyle(tab == selected ? .white : ink)
-                .padding(.horizontal, 12).padding(.vertical, 5)
-                .background(Capsule().fill(tab == selected ? ink : .white))
-                .overlay(Capsule().strokeBorder(ink, lineWidth: 2))
+                .font(OB.title(13, heavy: false))
+                .foregroundStyle(tab == selected ? TH.butter : ink)
+                .padding(.horizontal, 16).padding(.vertical, 8)
+                .background(Capsule().fill(tab == selected ? ink : TH.card))
+                .overlay(Capsule().strokeBorder(tab == selected ? .clear : wood, lineWidth: 2))
         }
         .buttonStyle(.plain)
     }
@@ -424,20 +436,18 @@ struct HouseView: View {
         let owned = ItemCatalog.all.filter { store.wallet.count($0.id) > 0 }
         if owned.isEmpty {
             VStack(spacing: 4) {
-                Text("Your storage is empty").font(.system(size: 13, weight: .heavy, design: .rounded))
+                Text("Your storage is empty").font(OB.title(15))
                 Text("Buy furniture in the Store, or tap a piece in the room and choose “Put away”.")
-                    .font(.system(size: 11, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Color(hex: "#7A746C"))
+                    .font(OB.text(11.5))
+                    .foregroundStyle(TH.soft)
                     .multilineTextAlignment(.center)
-                Button("Visit the Store") {
+                Button {
                     decorating = false
                     selectedID = nil
                     showStore = true
+                } label: {
+                    THButtonLabel(title: "Visit the Store", size: 13, height: 30)
                 }
-                .font(.system(size: 12, weight: .heavy, design: .rounded))
-                .foregroundStyle(ink)
-                .padding(.horizontal, 12).padding(.vertical, 4)
-                .overlay(Capsule().strokeBorder(ink, lineWidth: 2))
                 .buttonStyle(.plain)
             }
             .containerRelativeFrame(.horizontal)
@@ -483,7 +493,7 @@ struct HouseView: View {
     private func trayTile(picture: String, name: String, selected: Bool, count: Int, price: Int?,
                           action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(spacing: 2) {
+            VStack(spacing: 5) {
                 Group {
                     if let image = NodeFactory.image(named: picture) {
                         Image(uiImage: image).resizable().scaledToFit()
@@ -496,24 +506,24 @@ struct HouseView: View {
                 if let price {
                     HStack(spacing: 3) {
                         CoinDot(size: 10)
-                        Text("\(price)").font(.system(size: 10, weight: .heavy, design: .rounded))
+                        Text("\(price)").font(OB.title(11))
                     }
                 } else {
-                    Text(name).font(.system(size: 10, weight: .heavy, design: .rounded))
+                    Text(name).font(OB.text(10.5))
                         .lineLimit(1).minimumScaleFactor(0.75)
                 }
             }
             .foregroundStyle(ink)
-            .padding(.horizontal, 4).padding(.top, 6).padding(.bottom, 4)
-            .frame(width: 76, height: 84)
-            .background(RoundedRectangle(cornerRadius: 14).fill(selected ? Color(hex: "#FBE3D3") : Color(hex: "#F5EFE3")))
-            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(selected ? Color(hex: "#C4552A") : ink, lineWidth: 2))
+            .padding(.horizontal, 6).padding(.top, 8).padding(.bottom, 6)
+            .frame(width: 80, height: 90)
+            .background(RoundedRectangle(cornerRadius: 18).fill(selected ? TH.butter : TH.card))
+            .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(selected ? wood : .clear, lineWidth: 3))
             .overlay(alignment: .topTrailing) {
                 if count > 1 {
                     Text("×\(count)")
-                        .font(.system(size: 10, weight: .heavy, design: .rounded))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 5).padding(.vertical, 1)
+                        .font(OB.title(11))
+                        .foregroundStyle(TH.butter)
+                        .padding(.horizontal, 6).padding(.vertical, 1)
                         .background(Capsule().fill(ink))
                         .offset(x: 5, y: -7)
                 }
@@ -528,36 +538,45 @@ struct HouseView: View {
         HStack(alignment: .bottom) {
             tabButton(.store, active: showStore)
             Button { tap(.tree) } label: {
+                let here = store.currentRoom == nil && !showStore
                 VStack(spacing: 2) {
                     Image(systemName: Tab.tree.icon)
                         .font(.system(size: 26, weight: .semibold))
-                        .foregroundStyle(Color(hex: "#7FA36B"))
-                    Text(Tab.tree.rawValue).font(.system(size: 13, weight: .bold, design: .rounded))
+                        .foregroundStyle(TH.sage)
+                    Text(Tab.tree.rawValue).font(OB.title(13, heavy: false))
                         .foregroundStyle(ink)
                 }
                 .frame(width: 72, height: 72)
-                .background(Circle().fill(cream))
-                .overlay(Circle().strokeBorder(store.currentRoom == nil && !showStore ? accent : Color(hex: "#E3DACB"), lineWidth: 3))
+                .background(Circle().fill(here ? TH.butter : TH.panel))
+                .overlay(Circle().strokeBorder(TH.page, lineWidth: 4))
+                .overlay(Circle().strokeBorder(wood, lineWidth: 2.5).padding(-2))
+                .shadow(color: TH.shadow, radius: 8, y: 4)
                 .offset(y: -12)
             }
             .buttonStyle(.plain)
             .frame(maxWidth: .infinity)
             tabButton(.activities, active: false)
         }
+        .padding(.horizontal, 14)
         .frame(height: tabBarHeight, alignment: .bottom)
-        .background(cream.ignoresSafeArea(edges: .bottom))
-        .overlay(alignment: .top) { Rectangle().fill(Color(hex: "#E3DACB")).frame(height: 1.5) }
+        .background(
+            UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28)
+                .fill(wood)
+                .shadow(color: TH.shadow, radius: 10, y: -3)
+                .ignoresSafeArea(edges: .bottom))
     }
 
     private func tabButton(_ tab: Tab, active: Bool) -> some View {
         Button { tap(tab) } label: {
-            VStack(spacing: 4) {
+            // Cream icons on the honey bar; the open tab sits on a light chip, as in the creator.
+            VStack(spacing: 3) {
                 Image(systemName: tab.icon).font(.title3)
-                Text(tab.rawValue).font(.system(size: 13, weight: .bold, design: .rounded))
-                Capsule().fill(active ? accent : .clear).frame(width: 26, height: 3)
+                Text(tab.rawValue).font(OB.title(13, heavy: false))
             }
+            .foregroundStyle(active ? ink : TH.butter)
+            .frame(width: 86, height: 52)
+            .background(RoundedRectangle(cornerRadius: 14).fill(active ? TH.panel : .clear))
             .frame(maxWidth: .infinity)
-            .foregroundStyle(active ? accent : ink)
         }
         .buttonStyle(.plain)
     }
@@ -581,8 +600,8 @@ struct HouseView: View {
 struct BubbleButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .padding(.horizontal, 9).frame(height: 30)
-            .background(RoundedRectangle(cornerRadius: 11).fill(configuration.isPressed ? Color(hex: "#F4EEE3") : .clear))
+            .padding(.horizontal, 12).frame(height: 34)
+            .background(RoundedRectangle(cornerRadius: 11).fill(configuration.isPressed ? TH.panel : .clear))
     }
 }
 

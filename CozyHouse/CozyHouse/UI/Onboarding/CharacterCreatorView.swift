@@ -39,7 +39,7 @@ struct CharacterCreatorView: View {
     private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        Artboard {
+        Artboard(background: .clear) {
             // The two turned cards behind the character.
             RoundedRectangle(cornerRadius: 34).fill(OB.gold)
                 .frame(width: 392, height: 462).rotationEffect(.degrees(-5)).at(2, -8)
@@ -89,6 +89,14 @@ struct CharacterCreatorView: View {
             }
         }
         .animation(.easeOut(duration: 0.2), value: hint)
+        // Blue sky behind the cards; the panel's cream carries on below the board on taller phones.
+        .background {
+            ZStack(alignment: .bottom) {
+                SkyGradient()
+                OB.cream.frame(height: 160)
+            }
+            .ignoresSafeArea()
+        }
     }
 
     // MARK: Name

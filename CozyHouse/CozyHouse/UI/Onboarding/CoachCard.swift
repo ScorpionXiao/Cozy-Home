@@ -16,46 +16,39 @@ struct CoachCard: View {
     var onOpenStore: () -> Void
     var onInvite: () -> Void
 
-    private let ink = Color(hex: "#3B3D40")
-
     var body: some View {
         if let step = store.coachStep {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 6) {
+                    // Done steps are sage, the step you're on is the orange-red "needs you", the rest light honey.
                     ForEach(0..<3, id: \.self) { i in
                         Capsule()
-                            .fill(Color(hex: i < step ? "#7FA36B" : (i == step ? "#E9763D" : "#E8DCC8")))
+                            .fill(i < step ? TH.sage : (i == step ? TH.alert : TH.panel))
                             .frame(width: 22, height: 6)
                     }
                     Text(step < 3 ? "STEP \(step + 1) OF 3" : "DONE")
-                        .font(.system(size: 10.5, weight: .heavy, design: .rounded)).kerning(0.8)
-                        .foregroundStyle(Color(hex: "#8A6A4E"))
+                        .font(OB.text(10.5)).kerning(1.2)
+                        .foregroundStyle(TH.soft)
                 }
                 Text(title(step))
-                    .font(.system(size: 16, weight: .heavy, design: .rounded))
-                    .padding(.top, 5).padding(.bottom, 2)
+                    .font(OB.title(18))
+                    .padding(.top, 8).padding(.bottom, 4)
                 Text(detail(step))
-                    .font(.system(size: 13, weight: .bold, design: .rounded))
-                    .foregroundStyle(Color(hex: "#6E5A48"))
+                    .font(OB.text(13.5))
+                    .foregroundStyle(TH.soft)
                     .fixedSize(horizontal: false, vertical: true)
                 if let button = buttonTitle(step) {
                     Button { tap(step) } label: {
-                        Text(button)
-                            .font(.system(size: 14, weight: .heavy, design: .rounded))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 16).frame(height: 38)
-                            .background(RoundedRectangle(cornerRadius: 14).fill(Color(hex: "#E9763D")).shadow(color: ink, radius: 0, y: 3))
-                            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(ink, lineWidth: 2))
+                        THButtonLabel(title: button, size: 16, height: 40)
                     }
-                    .buttonStyle(.plain)
-                    .padding(.top, 9)
+                    .buttonStyle(PressStyle())
+                    .padding(.top, 14)
                 }
             }
-            .foregroundStyle(ink)
-            .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 13)
+            .foregroundStyle(TH.brown)
+            .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 18)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 20).fill(Color(hex: "#FFF8EC")).shadow(color: Color(hex: "#5A3D29").opacity(0.25), radius: 0, y: 4))
-            .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(Color(hex: "#5A3D29"), lineWidth: 2.5))
+            .thCard(radius: 24)
             .accessibilityElement(children: .combine)
         }
     }
@@ -117,36 +110,33 @@ struct InviteSheet: View {
     @EnvironmentObject var store: HouseStore
     var onCopied: () -> Void
 
-    private let ink = Color(hex: "#3B3D40")
-
     var body: some View {
         if let house = store.house {
             VStack(alignment: .leading, spacing: 0) {
                 Text("Invite friends")
-                    .font(.system(size: 20, weight: .heavy, design: .rounded))
+                    .font(OB.title(24))
                 Text("Up to \(house.maxPlayers) people share a treehouse. Each friend who moves in grows a new room on the tree.")
-                    .font(.system(size: 13.5, weight: .bold, design: .rounded))
-                    .foregroundStyle(Color(hex: "#6E5A48"))
+                    .font(OB.text(14))
+                    .foregroundStyle(TH.soft)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 2)
+                    .padding(.top, 3)
 
                 HStack(spacing: 8) {
                     ForEach(0..<max(house.maxPlayers, house.members.count), id: \.self) { i in
                         spot(i < house.members.count ? house.members[i] : nil, house: house)
                     }
                 }
-                .padding(.top, 12).padding(.bottom, 4)
+                .padding(.top, 16).padding(.bottom, 6)
 
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
                     ForEach(Array(house.id.enumerated()), id: \.offset) { pair in
                         Text(String(pair.element))
-                            .font(.system(size: 22, weight: .black, design: .rounded))
-                            .frame(maxWidth: .infinity).frame(height: 48)
-                            .background(RoundedRectangle(cornerRadius: 12).fill(Color(hex: "#FBEFD0")))
-                            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color(hex: "#E3D3B5"), lineWidth: 2))
+                            .font(OB.title(26)).padding(.top, 3)
+                            .frame(maxWidth: .infinity).frame(height: 54)
+                            .background(RoundedRectangle(cornerRadius: 16).fill(TH.card))
                     }
                 }
-                .padding(.top, 10).padding(.bottom, 12)
+                .padding(.top, 12).padding(.bottom, 16)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("House code \(house.id.map(String.init).joined(separator: " "))")
 
@@ -155,28 +145,23 @@ struct InviteSheet: View {
                     store.status = "Code \(house.id) copied. Send it to a friend!"
                     onCopied()
                 } label: {
-                    Text("Copy house code")
-                        .font(.system(size: 16, weight: .heavy, design: .rounded))
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity).frame(height: 46)
-                        .background(RoundedRectangle(cornerRadius: 16).fill(Color(hex: "#E9763D")).shadow(color: ink, radius: 0, y: 3))
-                        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(ink, lineWidth: 2))
+                    THButtonLabel(title: "Copy house code", size: 20, height: 52, full: true)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressStyle())
                 ShareLink(item: "Come live in my treehouse in Cosy Home! House code: \(house.id)") {
                     Text("Send an invite message")
-                        .font(.system(size: 14, weight: .heavy, design: .rounded))
-                        .foregroundStyle(ink)
+                        .font(OB.text(15)).underline()
+                        .foregroundStyle(TH.brown)
                         .frame(maxWidth: .infinity).frame(height: 40)
                 }
-                .padding(.top, 8)
+                .padding(.top, 6)
                 Spacer(minLength: 0)
             }
-            .foregroundStyle(ink)
-            .padding(.horizontal, 18).padding(.top, 24)
-            .presentationDetents([.height(390)])
+            .foregroundStyle(TH.brown)
+            .padding(.horizontal, 24).padding(.top, 30)
+            .presentationDetents([.height(440)])
             .presentationDragIndicator(.visible)
-            .presentationBackground(Color(hex: "#FFFDF7"))
+            .presentationBackground(TH.panel)
         }
     }
 
@@ -188,17 +173,17 @@ struct InviteSheet: View {
                 AvatarFace(look: store.avatar(of: member), size: 30,
                            fallback: Treehouse.look(forMemberIndex: store.lookIndex(of: member)).id)
                 Text(member == store.uid ? "you" : house.name(of: member))
-                    .font(.system(size: 10, weight: .heavy, design: .rounded)).lineLimit(1)
+                    .font(OB.text(10.5)).lineLimit(1)
             }
             .frame(maxWidth: .infinity).frame(height: 56)
-            .background(shape.fill(Color(hex: "#FFF1E2")))
-            .overlay(shape.strokeBorder(Color(hex: "#5A3D29"), lineWidth: 2))
+            .background(shape.fill(TH.card))
+            .overlay(shape.strokeBorder(TH.honey, lineWidth: 2))
         } else {
             Text("open")
-                .font(.system(size: 12, weight: .heavy, design: .rounded))
-                .foregroundStyle(Color(hex: "#8A7A66"))
+                .font(OB.text(12.5))
+                .foregroundStyle(TH.soft)
                 .frame(maxWidth: .infinity).frame(height: 56)
-                .overlay(shape.strokeBorder(Color(hex: "#C9B79C"), style: StrokeStyle(lineWidth: 2, dash: [5])))
+                .overlay(shape.strokeBorder(TH.honey, style: StrokeStyle(lineWidth: 2, dash: [5])))
         }
     }
 }
