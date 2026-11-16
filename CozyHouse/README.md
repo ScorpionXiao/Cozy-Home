@@ -23,6 +23,130 @@ What's in it:
 - **Bottom tabs** from the demo: Store · Tree · Activities. Activities is empty for now, so there's no way to earn coins yet.
 - **Portrait only**, to match the design.
 
+**Shannon's changes (branch `shannon/tutorial-store-characters`, 14 Nov):**
+- **Five ready-made characters instead of the creator.**
+  - The onboarding screen is now "Who are you?": pick one of five, plus your name.
+  - Each character has a front, back, left and right picture (`Assets.xcassets/Players/ch_<id>_<view>`), so
+    walking away no longer hides the face and walking left no longer flips the hair.
+  - They're listed in `Config/Characters.swift`. `AvatarLook.character` holds the choice, and it travels in your
+    presence like before.
+  - Players who made a character with the old creator are asked to pick one of the five when they next open the app.
+- **First steps with a spotlight.** The screen dims except the one thing to tap (`UI/Onboarding/Spotlight.swift`,
+  `HouseView.coach`):
+  1. Your room on the tree → Decorate → any piece in your starter room → drag it → ✓ (+20 coins).
+  2. Shop → a piece → ✓ buys it.
+  3. Back to the tree → the big deck, which is shared, so anyone can decorate it → "Got it".
+  - The "Invite your friends" step is gone; the "Room for a friend" pills already do that.
+- **Decorating:**
+  - A selected piece shows a red ✕ (put away, or don't buy) and a green ✓ (done) instead of Flip / Put away.
+  - The Done button at the top right is gone. Decorating ends with ✓, or with the ✓ in the tray when nothing is selected.
+- **Try before you buy:**
+  - Tapping furniture in the Shop puts the piece in the room you're in (or your own room), on this phone only, and
+    the Shop gets out of the way.
+  - Drag it, then ✓ buys it right there, or ✕ removes it and the Shop comes back at the same aisle and scroll spot
+    (`HouseStore.tryOn`, `HouseView.tryingFromShop`).
+  - Spaces still use the buy bar.
+- **Everyone starts on a bare deck.**
+  - The tree has bare decks at the three players' spots (`c2bg_tree_decks`), and a player's room is an open deck
+    (`c2bg_in_deck`, same floor and camera as the other rooms).
+  - Save up and buy a home from the Store's Spaces aisle: Peach Pod, Cottage and Basket Nook (300 each) are new
+    there, with the other spaces after them. Switch to it in Decorate → Space, and its outside stands on your deck.
+  - A room with no space (`space == ""`) is "Your deck" / "Bo's deck" (`Treehouse.bareDeckPicture`, `label(for:)`).
+  - Inside, a bare deck is a frozen copy of the big deck as it looked on 14 Nov: its picture (`c2bg_in_deck`,
+    with the big tree in the middle) and its camera (`Treehouse.bareDeckView`). So characters, furniture and the
+    railing are the same size as on the big deck, and stay that way if the big deck is redesigned. A new player's
+    deck comes furnished (see 15 Nov below).
+  - The pictures are made by Shannon's `ios-dev-class-final/tools/make_tree_decks.py`.
+- **New players start with 500 coins** (`startCoins` in the catalog). Wallets that already exist keep their coins.
+- **Proportions are the treehouse v3 design's** (characters 0.64 m wide, furniture and railings as drawn).
+  Smaller furniture, lower railings and a shallower bare deck were tried and set aside; each one is now a single
+  setting: `Treehouse.furnitureScale` (1), `Treehouse.bareDeckRows` (8), and the switches in Shannon's
+  `tools/make_tree_decks.py`.
+- **Characters stay on screen:** rooms are cropped at the sides on phones, so `RoomScene.offScreenCells` keeps players
+  off the floor squares where they'd be cut off. Furniture can still go there.
+- `HouseStore.tidyFloor` moves furniture standing outside a room's floor (only possible if the bare deck is made
+  shallower again) to a free spot when an editor comes in.
+- The empty rooms' pill now says "Invite a friend".
+- The ‹ • • • › room switcher under a room's name is gone.
+- The tree leaves room for the tab bar, so the big deck isn't hidden behind it.
+- **Activities (Mia's chores, merged 14 Nov):** the round Activities button under the coins (top right, with how many
+  chores are waiting) lists every chore room by room.
+  - Each room shows its waiting chores as "!" bubbles under its name.
+  - A chore is one of Mia's 10 mini-games from the HTML version: mop, catch the leaves, fairy lights, make the bed,
+    water the plant, fold the laundry, dishes, Lisa's usual, put the books back, dust bunnies. In a friend's room
+    you can water their plant.
+  - The games run in a web view (`UI/MiniGameView.swift`) from `Minigames/minigames.html`, which is copied out of
+    `TreehouseV3/class-demo-v3.html` by Shannon's `tools/make_minigames.py`. When the games change in the HTML, run
+    it again.
+  - Finishing pays the game's coins (`HouseStore.completeChore`). A done chore comes back after
+    `GameConfig.choreBack` (2 h).
+  - Chore state is per player, on the phone (`chores_<code>_<uid>`), so each player does their own.
+- **15 Nov:**
+  - The bottom bar has only the Store; the Tree tab is gone, and rooms have the back button.
+  - Characters are a little bigger: `avatarWidth` 0.8, about 0.94 m tall.
+  - The loveseat (`sofa_green`) is retired (`ItemCatalog.retired`): not sold or drawn. Anyone who placed one, or has
+    one in storage, gets 300 coins back.
+  - House settings is redrawn in the game's style.
+  - Rooms no longer show chore bubbles (the Activities badge is enough). The coins and the Activities button are
+    bigger (`CoinPill(scale: 1.3)`, 58 pt).
+  - The room or tree name sign is centred on the screen.
+  - Activities rows show each chore's picture (`Assets.xcassets/Chores/chore_<game>`, rendered from the HTML games'
+    props), with the red "!" at its top right.
+  - **No bottom bar.** "Shop" stacked above "Decorate" at the bottom right on the tree and in every room (layout B,
+    ChatGPT's art: `Assets.xcassets/UI/ui_shop_pill`, `ui_decorate_pill`).
+    - Where you can't decorate (the tree itself, a friend's room, a shared room you were switched off for), Decorate
+      stays but turns grey with a padlock (`ui_decorate_locked`). Tapping it shows why, in a brief message under the
+      title.
+    - All messages now appear under the title, centred.
+    - The Store sheet is titled "Shop", and the guide says "Shop".
+  - The Shop opens on Beds; the Spaces aisle (Peach Pod, Cottage…) is last (`StoreView.aisles`).
+  - The Activities button is the clipboard with a leaf (`ui_activities`), with the red count badge.
+  - Debug builds: launch with `-cleanUI` to hide the bottom bar and the Decorate button (`GameConfig.cleanUI`), for clean
+    screenshots to draw layout mockups on.
+  - The status pill ("You are the owner") no longer stays on screen. Messages show for about 3 s after something
+    happens (`HouseView.showToast`); state lines like "You are the owner" aren't shown at all.
+  - **Furniture stays on screen:** rooms are cropped at the sides on iPhones (about 412 of 512 design units each side
+    are visible), so `GridLogic.onScreen` / `canPlace` refuse spots where a piece would be cut off.
+    `tidyFloor` moves pieces that already are (the big deck's monstera and snake plant) to the nearest spot that
+    fits, and `starterItems` nudges new rooms' starting furniture inward.
+  - **The Shop is a short drawer** (`UI/StoreView.swift`): aisle chips (Beds first) and one row of cards that
+    scrolls sideways, so the room stays in view above it. `HouseView` keeps the aisle and scroll position
+    (`shopAisle`, `shopScroll`), so the Shop reopens where you left it.
+  - **Hand-drawn ✕ and ✓** (`Assets.xcassets/UI/ui_cancel`, `ui_ok`, the cream pair from ChatGPT), the same size
+    and centred above a selected piece. The Decorate tray's finish button uses the same ✓.
+  - **The gold-coin pill** from Shannon's HTML design (12 Nov) is back: a big gold coin with a sparkle overlapping
+    a cream pill (`GoldCoin`, `CoinPill` in `UI/StoreView.swift`). Price coins use the same gold coin.
+  - **48 new pieces in the Shop**, from six themed sets ChatGPT drew in the game's style (Woodland Burrow, Moonlit
+    Nook, Strawberry Picnic, Rainy Day Retreat, Treetop Explorer, Fairy Garden). They're not sold as sets: each is
+    in its usual aisle, ahead of the older pieces (`Config/treehouse_catalog.json`,
+    `Assets.xcassets/Treehouse/wb_* mn_* sp_* rd_* te_* fg_*`). Added by Shannon's
+    `ios-dev-class-final/tools/add_furniture_sets.py`; run it again after changing `tools/furniture_sets.py`.
+  - **An Outdoor aisle** for the back of the room: a railing flower box, bunting, flowering ivy and fairy lights for
+    the railing; a fairy door (a floor piece that stands against the trunk), a round window, a birdhouse and a wind
+    chime for the trunk. A catalog piece can have `"at": [col, row]`, where a new one starts
+    (`ItemDefinition.preferredSpot`, used by `GridLogic.freeSpot`), so railing pieces start on the railing.
+  - **A nicer plain deck:** players' own decks have a repainted picture (`c2bg_in_deck`: bark texture, moss, ivy,
+    layered treetops) with everything in the same place, so furniture stands where it did.
+  - **New players start with a furnished deck**, the "Hangout" layout (`Treehouse.starterRoom`): a coral quilt bed
+    back left, a woven rug with a low table and two cushions, a lamp, a pothos stand and a shelf on the trunk.
+    `HouseStore.createMyBedroom` writes it. `GameConfig.welcomeGift` is empty now. The guide's first step asks you
+    to move one of these pieces.
+  - **Fix:** starting furniture in shared rooms was credited to whoever created the tree (`placedBy`), so their Shop
+    showed "×2" on pieces they never bought. Now only your own room's starter pieces are yours; shared ones have
+    `placedBy: ""`. Only affects trees created from now on.
+  - **Chores open faster:** one web view loads the mini-games page once, in the background, when the game screen
+    appears, and every chore reuses it (`MiniGames` in `UI/MiniGameView.swift`; `MiniGameLayer` is always in
+    `HouseView`, hidden and letting touches through until a game starts). It used to build a new web view and load
+    the 1.4 MB page on every tap. From the Activities list it now goes sheet away → room → game, about 0.9 s on a
+    simulator (it was 2.6 s, 1.85 s of it a blank wait). While no game is on, the page's content is hidden too
+    (`visibility: hidden`), so VoiceOver doesn't read the last game.
+  - **One treehouse each for the first launch:** `GameConfig.multipleTrees = false`. The tree's name is just a sign
+    (it used to open "My treehouses": switch trees, build or join another). `UI/LobbyView.swift` is kept; set the
+    flag to true to bring it back. "Change my character" moved to House settings, in a "You" card with the
+    nickname.
+- **Bug fix:** your first presence write used to be skipped (the house hadn't loaded yet), so friends saw a stand-in
+  character for up to a minute. It's now written as soon as the house loads.
+
 **Firebase**: same Firebase project, same `GoogleService-Info.plist`, same anonymous sign-in, same `cozyHouses` data. **Publish `firestore.rules` again (Step 3)**: the Store added one block, `players/{uid}` (your coins and storage). Without it, buying shows "Permission denied". Houses made before the merge still open; the owner's app adds the café and reading nook to them automatically, but their old furniture doesn't exist in the new catalog, so **create a new house to test**.
 
 ---

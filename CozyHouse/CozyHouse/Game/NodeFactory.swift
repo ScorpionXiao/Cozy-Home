@@ -127,12 +127,13 @@ enum NodeFactory {
             top = sprite.size.height
         }
 
+        let tagBase = CGFloat(0.64) * camera.unitsPerMetre(atZ: 0)
         let label = SKLabelNode(text: name)
         label.fontName = "AvenirNext-Bold"
-        label.fontSize = width * 0.2
+        label.fontSize = tagBase * 0.2
         label.fontColor = SKColor(hex: "#3B3D40")
         label.verticalAlignmentMode = .center
-        let tagH = width * 0.3
+        let tagH = tagBase * 0.3
         label.position = CGPoint(x: 0, y: top + tagH / 2 + 6)
         let tag = SKShapeNode(rect: CGRect(x: -label.frame.width / 2 - 14, y: top + 6,
                                            width: label.frame.width + 28, height: tagH), cornerRadius: tagH / 2)
@@ -146,9 +147,12 @@ enum NodeFactory {
 
     static let characterBodyName = "body"
 
-    /// How wide a character from the creator is in a room, in metres (their heads are a bit bigger
-    /// than the design's three, so they come out about the same height).
-    static let avatarWidth = 0.64
+    /// How wide a character's picture is in a room, in metres. 0.8 (Shannon, 15 Nov: "a little bit bigger"): they stand
+    /// about 0.94 m tall, next to the design's furniture at its own size. (Was 0.64, about 0.75 m.)
+    static let avatarWidth = 0.8
+    /// About how far a character reaches either side of where it stands, in metres (the widest, Clip's bob,
+    /// fills 0.89 of the picture's width).
+    static let avatarHalfReach = avatarWidth * 0.45
 
     /// The picture for a character's pose. Names in Assets.xcassets/Treehouse, for each character
     /// (`c2_you`, `c2_lisa`, `c2_jo`):
@@ -166,6 +170,15 @@ enum NodeFactory {
     /// the puzzled face for thinking, no face for the back view, and the front view for both sides
     /// (mirrored when walking left) until side pictures of the layers exist.
     static func characterArt(look: TreeCatalog.Look, avatar: AvatarLook? = nil, pose: CharacterPose) -> (image: UIImage?, mirrored: Bool) {
+        if let avatar, avatar.preset != nil {
+            // A ready-made character has its own back and side pictures: nothing is mirrored.
+            switch pose {
+            case .front, .thinking: return (AvatarArt.image(avatar), false)
+            case .back: return (AvatarArt.image(avatar, .back), false)
+            case .sideLeft: return (AvatarArt.image(avatar, .left), false)
+            case .sideRight: return (AvatarArt.image(avatar, .right), false)
+            }
+        }
         if let avatar {
             switch pose {
             case .front, .sideRight: return (AvatarArt.image(avatar), false)

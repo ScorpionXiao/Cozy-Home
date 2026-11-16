@@ -18,6 +18,18 @@ struct AvatarLook: Codable, Equatable, Hashable {
     var mouth = 1
     var outfit = 6
     var accs: [Int] = [1]
+    /// One of the five ready-made characters (Config/Characters.swift). When set, it's drawn instead of the layers
+    /// below, with its own front, back and side pictures. Every new player picks one.
+    var character: String? = nil
+
+    /// The ready-made character, if this look is one.
+    var preset: PlayerCharacter? { Characters.named(character) }
+
+    static func preset(_ id: String) -> AvatarLook {
+        var look = AvatarLook()
+        look.character = id
+        return look
+    }
 
     // MARK: Choices (in the order the creator shows them)
 
@@ -47,7 +59,7 @@ struct AvatarLook: Codable, Equatable, Hashable {
     // MARK: Layers
 
     /// Which part of the character to draw.
-    enum Variant: String { case front, back, thinking }
+    enum Variant: String { case front, back, thinking, left, right }
 
     struct Layer {
         let asset: String
@@ -117,17 +129,22 @@ struct AvatarLook: Codable, Equatable, Hashable {
         return AvatarLook(skin: fit(skin, Self.skins.count), hair: fit(hair, Self.hairs.count),
                           hairColor: fit(hairColor, Self.hairColors.count), eyes: fit(eyes, Self.eyeNames.count),
                           mouth: fit(mouth, Self.mouthNames.count), outfit: fit(outfit, Self.outfits.count),
-                          accs: accs.filter { (0..<Self.accessories.count).contains($0) })
+                          accs: accs.filter { (0..<Self.accessories.count).contains($0) },
+                          character: Characters.named(character)?.id)
     }
 
     // MARK: Saving
 
     /// Firestore fields (presence document, `look`).
     var fields: [String: Any] {
-        ["skin": skin, "hair": hair, "hairColor": hairColor, "eyes": eyes, "mouth": mouth, "outfit": outfit, "accs": accs]
+        var d: [String: Any] = ["skin": skin, "hair": hair, "hairColor": hairColor, "eyes": eyes, "mouth": mouth,
+                                "outfit": outfit, "accs": accs]
+        if let character { d["character"] = character }
+        return d
     }
 
-    init(skin: Int = 1, hair: Int = 0, hairColor: Int = 0, eyes: Int = 2, mouth: Int = 1, outfit: Int = 6, accs: [Int] = [1]) {
+    init(skin: Int = 1, hair: Int = 0, hairColor: Int = 0, eyes: Int = 2, mouth: Int = 1, outfit: Int = 6, accs: [Int] = [1],
+         character: String? = nil) {
         self.skin = skin
         self.hair = hair
         self.hairColor = hairColor
@@ -135,6 +152,7 @@ struct AvatarLook: Codable, Equatable, Hashable {
         self.mouth = mouth
         self.outfit = outfit
         self.accs = accs
+        self.character = character
     }
 
     init?(fields: Any?) {
@@ -142,7 +160,8 @@ struct AvatarLook: Codable, Equatable, Hashable {
         func int(_ key: String) -> Int { (d[key] as? NSNumber)?.intValue ?? 0 }
         self.init(skin: int("skin"), hair: int("hair"), hairColor: int("hairColor"), eyes: int("eyes"),
                   mouth: int("mouth"), outfit: int("outfit"),
-                  accs: (d["accs"] as? [Any] ?? []).compactMap { ($0 as? NSNumber)?.intValue })
+                  accs: (d["accs"] as? [Any] ?? []).compactMap { ($0 as? NSNumber)?.intValue },
+                  character: d["character"] as? String)
         self = clamped
     }
 

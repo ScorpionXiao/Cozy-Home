@@ -73,6 +73,9 @@ struct TreeCatalog: Decodable {
         let img: String
         let cols: Int
         let rows: Int
+        /// Optional [col, row] where a new one goes first (Shannon, 15 Nov: railing pieces start on the railing, the
+        /// fairy door at the foot of the trunk). Wall rows count down from wallTop; row 16 sits on the top rail.
+        let at: [Int]?
     }
 
     struct Aisle: Decodable {
@@ -115,6 +118,22 @@ enum Treehouse {
 
     static var grid: TreeCatalog.Grid { catalog.grid }
 
+    /// Furniture is drawn at this fraction of the design's size (with matching squares and wall heights). 1 = the
+    /// treehouse v3 design's proportions, which Shannon chose to keep (14 Nov, 11 PM, after trying 0.516, where a
+    /// loveseat came out shorter than the characters). Applied as the catalog is read (ItemCatalog, wallY, starterItems).
+    static let furnitureScale = 1.0
+
+    /// Squares a piece covers at furnitureScale: about that fraction of the design's squares, never fewer than its
+    /// shrunken width needs.
+    static func footprint(of p: TreeCatalog.Piece) -> GridSize {
+        guard p.kind != "wall" else { return GridSize(cols: 1, rows: 1) }
+        let f = furnitureScale
+        guard f < 1 else { return GridSize(cols: max(p.cols, 1), rows: max(p.rows, 1)) }      // as designed
+        let cols = max(1, Int((Double(p.cols) * f).rounded()), Int((p.w * f / grid.g - 0.1).rounded(.up)))
+        let rows = max(1, Int((Double(p.rows) * f).rounded()))
+        return GridSize(cols: cols, rows: rows)
+    }
+
     /// Bedroom pictures in the order new players get them (peach pod, cottage, basket nook).
     static var bedroomViews: [String] { catalog.rooms.filter { !$0.shared }.map(\.view) }
 
@@ -134,6 +153,11 @@ enum Treehouse {
     }
 
     static let kinds: [Kind] = [
+        // The three rooms painted on the original tree. Since 14 Nov (Shannon) every player starts on a bare deck
+        // and saves up for one of these, or any space below.
+        Kind(id: "pod", name: "Peach Pod", price: 300, outside: "c2s_kind_pod", inside: "c2bg_in_pod"),
+        Kind(id: "cottage", name: "Cottage", price: 300, outside: "c2s_kind_cottage", inside: "c2bg_room_lisa"),
+        Kind(id: "basket", name: "Basket Nook", price: 300, outside: "c2s_kind_basket", inside: "c2bg_in_basket"),
         Kind(id: "acorn", name: "Acorn Hideaway", price: 300, outside: "c2s_kind_acorn", inside: "c2bg_kind_acorn"),
         Kind(id: "patchwork", name: "Patchwork Pavilion", price: 300, outside: "c2s_kind_patchwork", inside: "c2bg_kind_patchwork"),
         Kind(id: "rainy", name: "Rainy-Day Cabin", price: 300, outside: "c2s_kind_rainy", inside: "c2bg_kind_rainy"),
@@ -150,9 +174,58 @@ enum Treehouse {
         room.space.isEmpty ? nil : kinds.first { $0.id == room.space }
     }
 
-    /// "peach pod", "cottage"... or the kind's name once the owner switched ("acorn hideaway").
+    /// A player's own room before they've built anything on it (Shannon, 14 Nov, 11:25 PM): exactly the big deck as
+    /// it looks today: its picture (the big tree in the middle, the railing, the deck's edge and the trunk below)
+    /// and its camera, so characters, furniture and the railing are the same size as on the big deck.
+    /// Both are copies, so the bare decks stay like this when the big deck is redesigned.
+    /// The picture is the big deck's c2bg_nook_flat from 13 Nov (ios-dev-class-final/tools/make_tree_decks.py).
+    static let bareDeckPicture = "c2bg_in_deck"
+    static let bareDeckView = TreeCatalog.View(img: bareDeckPicture, zoom: 1, cx: 512, cy: 329.8, u: 239.82,
+                                               cam: 7.167, camY: 4.072, blocked: [])
+    static let bareDeckLabel = "deck"
+    /// How many floor rows the bare deck has. 8 = all of them, as designed (Shannon, 14 Nov, 11 PM). A shallower
+    /// deck (5, with its railing on the back of row 5) was tried and set aside; its picture can be rebuilt with
+    /// ios-dev-class-final/tools/make_tree_decks.py (SHORT_DECK = True) if it's wanted again.
+    static let bareDeckRows = 8
+
+    /// Every new player's room starts furnished (Shannon, 15 Nov: laying out a room from scratch can be overwhelming):
+    /// the "Hangout deck", plain pieces in a sensible layout, so there's something to enjoy on day one and plenty to
+    /// upgrade. Everything can still be moved, swapped or put away. (piece, col, row, on the trunk?) on the 7 x 8 grid;
+    /// checked by ios-dev-class-final/tools/make_room_layout_options.py (HANGOUT 'back_left'): no overlaps, nothing
+    /// cut off on screen.
+    static let starterRoom: [(piece: String, col: Int, row: Int, wall: Bool)] = [
+        ("st_bed_coral", 0, 5, false),       // the coral bed, back left by the railing
+        ("st_lamp_ochre", 6, 6, false),      // a warm lamp, back right
+        ("st_rug_woven", 2, 1, false),       // a woven rug in front
+        ("coffeetable", 3, 2, false),        // a low table on it
+        ("cushion", 2, 2, false),            // two floor cushions for friends
+        ("cushion", 5, 2, false),
+        ("st_pothos", 6, 3, false),          // a plant on a stand
+        ("shelf", 3, 10, true),              // a little shelf on the trunk
+    ]
+
+    /// starterRoom as Firestore item fields.
+    static var starterRoomItems: [[String: Any]] {
+        starterRoom.filter { ItemCatalog.item($0.piece) != nil }.map {
+            ["type": $0.piece, "surface": ($0.wall ? Surface.back : Surface.floor).rawValue, "col": $0.col, "row": $0.row,
+             "rotation": 0]
+        }
+    }
+
+    /// A player's room they haven't built a space on yet.
+    static func isBareDeck(_ room: Room) -> Bool { room.kind == .bedroom && kind(of: room) == nil }
+
+    /// The part of a room's floor grid that's really floor: the whole grid, or the front rows of a bare deck.
+    /// (Rooms keep their 7 x 8 grid in Firebase; the rows behind the railing just aren't used.)
+    static func floorGrid(for room: Room) -> GridSize {
+        isBareDeck(room) ? GridSize(cols: room.grid.cols, rows: min(bareDeckRows, room.grid.rows)) : room.grid
+    }
+
+    /// "deck" for a player's room they haven't built on yet, else the kind's name ("acorn hideaway");
+    /// a shared room's label from the catalog ("The big deck").
     static func label(for room: Room) -> String {
         if let kind = kind(of: room) { return kind.name.lowercased() }
+        if room.kind == .bedroom { return bareDeckLabel }
         return roomInfo(forView: viewID(for: room))?.label ?? "room"
     }
 
@@ -164,9 +237,15 @@ enum Treehouse {
     }
 
     static func view(for room: Room) -> TreeCatalog.View {
+        if isBareDeck(room) { return bareDeckView }
         let base = catalog.views[viewID(for: room)] ?? catalog.views.values.first!
-        guard let kind = kind(of: room), !kind.inside.isEmpty else { return base }
-        return TreeCatalog.View(img: kind.inside, zoom: base.zoom, cx: base.cx, cy: base.cy, u: base.u,
+        let picture: String
+        if let kind = kind(of: room), !kind.inside.isEmpty {
+            picture = kind.inside
+        } else {
+            return base
+        }
+        return TreeCatalog.View(img: picture, zoom: base.zoom, cx: base.cx, cy: base.cy, u: base.u,
                                 cam: base.cam, camY: base.camY, blocked: base.blocked)
     }
 
@@ -182,13 +261,18 @@ enum Treehouse {
         })
     }
 
-    // MARK: A growing tree
+    // MARK: The tree
     //
-    // A new treehouse is drawn from the "empty" tree picture (same tree, same decks, but only the
-    // peach pod, the big deck and the café built). When a room is in use, its part of the full
-    // picture is shown on top, so a friend moving in makes their room appear on the tree.
+    // Since 14 Nov (Shannon) the tree is drawn with a bare deck at each of the three players' spots
+    // (c2bg_tree_decks: the full tree with the peach pod, cottage and basket nook painted out). A player's
+    // room is that bare deck until they buy a space in the Store and switch to it in Decorate → Space;
+    // then the space's outside stands on their deck (HouseOverviewView.kindOutside).
+    //
+    // The older "growing" tree (the empty tree, with each room's part of the full tree laid on top when someone
+    // lived there) is still supported: if the decks picture is missing, the empty picture and grownAreas are used.
 
-    /// The tree before friends move in (Assets.xcassets/Treehouse).
+    /// The tree before anyone has built anything (Assets.xcassets/Treehouse).
+    static let decksTreePicture = "c2bg_tree_decks"
     static let emptyTreePicture = "c2bg_tree_empty"
 
     /// Where each of those rooms is painted, by tree spot: [left, top, right, bottom] in the tree
@@ -211,8 +295,11 @@ enum Treehouse {
     // floor) and `row` down from the top, in steps of `wallStep` metres.
 
     static func wallX(col: Int) -> Double { grid.x0 + (Double(col) + 0.5) * grid.g }
-    static func wallY(row: Int) -> Double { GameConfig.wallTop - Double(row) * GameConfig.wallStep }
+    /// Height on the wall, in metres, of a stored row. Rows are counted in the design's metres and then shrunk by
+    /// furnitureScale, so pieces hang at heights that suit the smaller furniture.
+    static func wallY(row: Int) -> Double { (GameConfig.wallTop - Double(row) * GameConfig.wallStep) * furnitureScale }
     static func wallCol(x: Double) -> Int { Int(((x - grid.x0) / grid.g - 0.5).rounded()) }
+    /// The row for a height in the design's metres (the catalog's starting furniture).
     static func wallRow(y: Double) -> Int { Int(((GameConfig.wallTop - y) / GameConfig.wallStep).rounded()) }
 
     // MARK: Starting furniture
@@ -223,6 +310,7 @@ enum Treehouse {
         guard let info = roomInfo(forView: view), let list = catalog.starters[info.id] else { return [] }
         return list.compactMap { s -> [String: Any]? in
             guard let p = catalog.pieces[s.piece] else { return nil }
+            let size = footprint(of: p)
             var col: Int, row: Int, surface: Surface
             if p.kind == "wall" {
                 surface = .back
@@ -231,14 +319,21 @@ enum Treehouse {
             } else {
                 surface = .floor
                 let z = s.z ?? 0
-                col = Int(((s.x - grid.x0) / grid.g - Double(p.cols) / 2).rounded())
+                col = Int(((s.x - grid.x0) / grid.g - Double(size.cols) / 2).rounded())
                 row = p.kind == "rug"
-                    ? Int(((z - grid.z0) / grid.g - Double(p.rows) / 2).rounded())
+                    ? Int(((z - grid.z0) / grid.g - Double(size.rows) / 2).rounded())
                     : Int(((z - grid.z0 - grid.inset) / grid.g).rounded())
             }
             let wall = surface == .back
-            col = min(max(col, 0), grid.cols - (wall ? 1 : p.cols))
-            row = min(max(row, 0), wall ? GameConfig.wallRows - 1 : grid.rows - p.rows)
+            col = min(max(col, 0), grid.cols - (wall ? 1 : size.cols))
+            row = min(max(row, 0), wall ? GameConfig.wallRows - 1 : grid.rows - size.rows)
+            // Nudge it toward the middle until none of it is cut off at the side of a phone's screen.
+            if let def = ItemCatalog.item(s.piece), let v = catalog.views[view] {
+                let camera = RoomCamera(view: v), middle = (grid.cols - (wall ? 1 : size.cols)) / 2
+                while !GridLogic.onScreen(def, at: GridPoint(col: col, row: row), on: surface, camera: camera), col != middle {
+                    col += col < middle ? 1 : -1
+                }
+            }
             return ["type": s.piece, "surface": surface.rawValue, "col": col, "row": row,
                     "rotation": s.flip ? 1 : 0]
         }

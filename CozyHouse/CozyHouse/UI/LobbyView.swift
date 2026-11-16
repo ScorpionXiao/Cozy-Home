@@ -2,6 +2,7 @@ import SwiftUI
 
 /// "My treehouses": your character, the treehouses you're in (tap one to switch), and a button to
 /// build or join another one. Opens as a sheet from the tree's name sign; `onDone` closes it.
+/// Shelved for the first launch (Shannon, 15 Nov: one tree each): only shown when GameConfig.multipleTrees is on.
 ///
 /// Building and joining use the start screens (UI/Onboarding), and so does changing your
 /// character: this sheet only sets `store.addingHouse` / `store.editingCharacter`, RootView does the rest.

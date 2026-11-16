@@ -1,113 +1,62 @@
 import SwiftUI
 import UIKit
 
-/// The first-steps guide from the onboarding design: a small card that walks a new player
-/// through three steps in their treehouse, then says goodbye.
+/// The first-steps guide: a small card that walks a new player through three steps in their treehouse
+/// (Shannon, 14 Nov), each with the thing to tap spotlit (see Spotlight.swift and HouseView.coach):
 ///
-///     1  Make your empty room cozy     (place a piece from the welcome gift, tap Done: +20 coins)
-///     2  Pick something at the Store   (the design has "do a chore" here; chores aren't built yet)
-///     3  Invite your friends           (copy the house code)
+///     1  Make it yours                    tap your room on the tree → Decorate → move a starter piece → ✓ (+20 coins)
+///     2  Pick something new at the Store  the Store tab → tap a piece → it's tried in your room → ✓ buys it
+///     3  Shared spaces are for everyone   back to the tree → the big deck (anyone can decorate it)
 ///
+/// Then a last card ("Got it") closes the guide. Inviting friends is on the empty rooms' "Invite a friend" pills.
 /// Where the guide is up to is kept in HouseStore.coachStep (saved on the phone, per treehouse).
-/// HouseView moves it forward (see `HouseView.updateCoach`); this view only shows it.
 struct CoachCard: View {
-    @EnvironmentObject var store: HouseStore
-    let decorating: Bool
-    var onOpenStore: () -> Void
-    var onInvite: () -> Void
+    let step: Int
+    let title: String
+    let detail: String
+    var button: String? = nil
+    var onButton: () -> Void = {}
 
     private let ink = Color(hex: "#3B3D40")
 
     var body: some View {
-        if let step = store.coachStep {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 6) {
-                    ForEach(0..<3, id: \.self) { i in
-                        Capsule()
-                            .fill(Color(hex: i < step ? "#7FA36B" : (i == step ? "#E9763D" : "#E8DCC8")))
-                            .frame(width: 22, height: 6)
-                    }
-                    Text(step < 3 ? "STEP \(step + 1) OF 3" : "DONE")
-                        .font(.system(size: 10.5, weight: .heavy, design: .rounded)).kerning(0.8)
-                        .foregroundStyle(Color(hex: "#8A6A4E"))
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                ForEach(0..<3, id: \.self) { i in
+                    Capsule()
+                        .fill(Color(hex: i < step ? "#7FA36B" : (i == step ? "#E9763D" : "#E8DCC8")))
+                        .frame(width: 22, height: 6)
                 }
-                Text(title(step))
-                    .font(.system(size: 16, weight: .heavy, design: .rounded))
-                    .padding(.top, 5).padding(.bottom, 2)
-                Text(detail(step))
-                    .font(.system(size: 13, weight: .bold, design: .rounded))
-                    .foregroundStyle(Color(hex: "#6E5A48"))
-                    .fixedSize(horizontal: false, vertical: true)
-                if let button = buttonTitle(step) {
-                    Button { tap(step) } label: {
-                        Text(button)
-                            .font(.system(size: 14, weight: .heavy, design: .rounded))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 16).frame(height: 38)
-                            .background(RoundedRectangle(cornerRadius: 14).fill(Color(hex: "#E9763D")).shadow(color: ink, radius: 0, y: 3))
-                            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(ink, lineWidth: 2))
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.top, 9)
-                }
+                Text(step < 3 ? "STEP \(step + 1) OF 3" : "ALL DONE")
+                    .font(.system(size: 10.5, weight: .heavy, design: .rounded)).kerning(0.8)
+                    .foregroundStyle(Color(hex: "#8A6A4E"))
             }
-            .foregroundStyle(ink)
-            .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 13)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 20).fill(Color(hex: "#FFF8EC")).shadow(color: Color(hex: "#5A3D29").opacity(0.25), radius: 0, y: 4))
-            .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(Color(hex: "#5A3D29"), lineWidth: 2.5))
-            .accessibilityElement(children: .combine)
+            Text(title)
+                .font(.system(size: 16, weight: .heavy, design: .rounded))
+                .padding(.top, 5).padding(.bottom, 2)
+            Text(detail)
+                .font(.system(size: 13, weight: .bold, design: .rounded))
+                .foregroundStyle(Color(hex: "#6E5A48"))
+                .fixedSize(horizontal: false, vertical: true)
+            if let button {
+                Button(action: onButton) {
+                    Text(button)
+                        .font(.system(size: 14, weight: .heavy, design: .rounded))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 16).frame(height: 38)
+                        .background(RoundedRectangle(cornerRadius: 14).fill(Color(hex: "#E9763D")).shadow(color: ink, radius: 0, y: 3))
+                        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(ink, lineWidth: 2))
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 9)
+            }
         }
-    }
-
-    private var myRoom: Room? { store.rooms.first { $0.id == GameConfig.bedroomID(for: store.uid) } }
-    private var myRoomName: String { myRoom.map { Treehouse.label(for: $0) } ?? "room" }
-
-    private func title(_ step: Int) -> String {
-        switch step {
-        case 0: return "Make your empty room cozy"
-        case 1: return "Pick something new at the Store"
-        case 2: return "Invite your friends"
-        default: return "You're all settled in!"
-        }
-    }
-
-    private func detail(_ step: Int) -> String {
-        switch step {
-        case 0:
-            let furnished = myRoom.map { !store.items(in: $0.id).isEmpty } ?? false
-            let inMine = store.currentRoomID != nil && store.currentRoomID == myRoom?.id
-            if furnished { return "Looking good! Drag pieces to move them, then tap Done." }
-            if inMine && decorating { return "Tap a piece from your welcome gift to place it in the room." }
-            if inMine { return "This room is all yours, and it's empty. Tap Decorate." }
-            if store.currentRoomID != nil { return "Go back to the tree and open your \(myRoomName)." }
-            return "Tap your \(myRoomName) on the tree to go inside."
-        case 1:
-            return "Spend some of your coins on a piece you like. It waits for you in Decorate."
-        case 2:
-            return "Each friend who moves in grows a new room on your tree."
-        default:
-            return (store.house?.members.count ?? 1) > 1
-                ? "Visit your friends' rooms, or keep decorating."
-                : "Your friends will move in soon. Keep decorating!"
-        }
-    }
-
-    private func buttonTitle(_ step: Int) -> String? {
-        switch step {
-        case 0: return nil
-        case 1: return "Open the Store"
-        case 2: return "Invite friends"
-        default: return "Got it"
-        }
-    }
-
-    private func tap(_ step: Int) {
-        switch step {
-        case 1: onOpenStore()
-        case 2: onInvite()
-        default: store.setCoachStep(4)      // closes the guide for good
-        }
+        .foregroundStyle(ink)
+        .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 13)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 20).fill(Color(hex: "#FFF8EC")).shadow(color: Color(hex: "#5A3D29").opacity(0.25), radius: 0, y: 4))
+        .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(Color(hex: "#5A3D29"), lineWidth: 2.5))
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -185,8 +134,7 @@ struct InviteSheet: View {
         let shape = RoundedRectangle(cornerRadius: 14)
         if let member {
             VStack(spacing: 1) {
-                AvatarFace(look: store.avatar(of: member), size: 30,
-                           fallback: Treehouse.look(forMemberIndex: store.lookIndex(of: member)).id)
+                AvatarFace(look: store.displayLook(of: member), size: 30)
                 Text(member == store.uid ? "you" : house.name(of: member))
                     .font(.system(size: 10, weight: .heavy, design: .rounded)).lineLimit(1)
             }

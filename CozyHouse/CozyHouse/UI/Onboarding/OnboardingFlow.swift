@@ -84,7 +84,7 @@ struct OnboardingFlow: View {
         self.onCancel = onCancel
     }
 
-    private var me: AvatarLook { store.myLook ?? AvatarLook() }
+    private var me: AvatarLook { store.myLook ?? .preset(Characters.all[0].id) }
     private var maxPlayers: Int { GameConfig.defaultMaxPlayers }
 
     var body: some View {

@@ -57,12 +57,12 @@ struct RootView: View {
         ZStack {
             if !entered {
                 SplashView {
-                    inFlow = store.myLook == nil || needsHome
+                    inFlow = store.myLook?.preset == nil || needsHome
                     entered = true
                 }
                 .transition(.opacity)
             } else if store.editingCharacter {
-                // "Change my character" from My treehouses.
+                // "Change my character" from House settings (or My treehouses, when GameConfig.multipleTrees is on).
                 CharacterCreatorView(look: store.myLook ?? AvatarLook(), name: store.myLook == nil ? "" : store.myName,
                                      onBack: { store.editingCharacter = false }) { look, name in
                     store.setNickname(name)
@@ -71,7 +71,7 @@ struct RootView: View {
                 }
                 .transition(.opacity)
             } else if inFlow || store.addingHouse || needsHome {
-                OnboardingFlow(start: store.myLook == nil ? .character : .choose,
+                OnboardingFlow(start: store.myLook?.preset == nil ? .character : .choose,
                                canCancel: store.addingHouse && store.house != nil,
                                onFinish: {
                                    store.addingHouse = false

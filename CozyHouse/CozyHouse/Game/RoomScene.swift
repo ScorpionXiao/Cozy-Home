@@ -49,6 +49,7 @@ final class RoomScene: SKScene {
     private var visitors: [String: VisitorNode] = [:]
     private var highlightNode: SKNode?
     private var lastUpdate: TimeInterval = 0
+    private var sinceWalkCheck: TimeInterval = 0
 
     private struct Drag {
         var item: PlacedItem
@@ -77,6 +78,15 @@ final class RoomScene: SKScene {
         super.didChangeSize(oldSize)
         fitBoard()
         updateSelectionHighlight()
+        replanBlockedWalks()            // a narrower view crops more of the room's sides
+    }
+
+    /// The scene is shown again when you go from the tree into a room. A piece selected before that (one the
+    /// Store just put in your room to try) needs its X and check placed now that there's a view to place them in.
+    override func didMove(to view: SKView) {
+        super.didMove(to: view)
+        updateSelectionHighlight()
+        replanBlockedWalks()
     }
 
     // MARK: - Applying data
@@ -139,7 +149,8 @@ final class RoomScene: SKScene {
         highlightNode = nil
         drag = nil
         backgroundLayer.addChild(NodeFactory.backgroundNode(camera: camera_))
-        gridLayer.addChild(NodeFactory.gridLines(camera: camera_, grid: room.grid, blocked: Treehouse.blockedCells(for: room)))
+        gridLayer.addChild(NodeFactory.gridLines(camera: camera_, grid: Treehouse.floorGrid(for: room),
+                                                 blocked: Treehouse.blockedCells(for: room)))
         fitBoard()
     }
 
@@ -202,7 +213,7 @@ final class RoomScene: SKScene {
             // Along the wall: columns are 0.5 m, rows go down in wallStep steps.
             let a = camera_.wallPosition(at: d.start), b = camera_.wallPosition(at: p)
             let dc = Int(((b.x - a.x) / Treehouse.grid.g).rounded())
-            let dr = Int((-(b.y - a.y) / GameConfig.wallStep).rounded())
+            let dr = Int((-(b.y - a.y) / (GameConfig.wallStep * Treehouse.furnitureScale)).rounded())
             origin = GridPoint(col: d.item.col + dc, row: d.item.row + dr)
         } else {
             // On the floor: move by however many squares the finger moved (works even when
@@ -301,6 +312,13 @@ final class RoomScene: SKScene {
     override func update(_ currentTime: TimeInterval) {
         let dt = lastUpdate == 0 ? 0 : min(currentTime - lastUpdate, 0.1)
         lastUpdate = currentTime
+        // Once a second, anyone standing on (or heading for) a square they shouldn't be on walks off it. Mostly for
+        // the first moment after launch, when a walk can be planned before the room knows the screen's real width.
+        sinceWalkCheck += dt
+        if sinceWalkCheck > 1 {
+            sinceWalkCheck = 0
+            replanBlockedWalks()
+        }
         let k0 = camera_.k(0)
         for node in visitors.values {
             node.step(dt: CGFloat(dt)) { [unowned self] in self.randomPath(from: node.floor) }
@@ -315,12 +333,34 @@ final class RoomScene: SKScene {
     // Players never walk through furniture: they move square to square along a path
     // that goes around it (see `randomPath`), and re-plan when furniture lands in their way.
 
-    /// Floor squares nobody can walk on: furniture (rugs are fine) and the room's blocked squares.
+    /// Floor squares nobody can walk on: furniture (rugs are fine), the room's blocked squares, and squares where
+    /// a character would stick out past the side of the screen.
     private func walkBlocked() -> Set<GridPoint> {
         guard let room = builtRoom else { return [] }
         var blocked = GridLogic.occupied(by: snapshot?.items ?? [], surface: .floor, layer: .floor)
         blocked.formUnion(Treehouse.blockedCells(for: room))
+        blocked.formUnion(offScreenCells(in: Treehouse.floorGrid(for: room)))
         return blocked
+    }
+
+    /// The room picture fills the screen's height, so on a phone its sides are cropped and the outer floor squares
+    /// (most of all at the front, where the floor is widest) are partly off screen. A character standing on one of
+    /// those would be cut off at the edge (Shannon, 14 Nov), so nobody walks there. Furniture still can.
+    private func offScreenCells(in grid: GridSize) -> Set<GridPoint> {
+        let scale = board.xScale
+        guard size.width > 0, scale > 0 else { return [] }
+        let halfVisible = size.width / 2 / scale            // board units either side of the middle
+        var cells = Set<GridPoint>()
+        for r in 0..<grid.rows {
+            for c in 0..<grid.cols {
+                let x = camera_.floorX(col: Double(c) + 0.5), z = camera_.floorZ(row: Double(r) + 0.5)
+                let reach = CGFloat(NodeFactory.avatarHalfReach) * camera_.unitsPerMetre(atZ: z) + 6
+                if abs(camera_.point(x: x, z: z).x) + reach > halfVisible {
+                    cells.insert(GridPoint(col: c, row: r))
+                }
+            }
+        }
+        return cells
     }
 
     private func center(_ cell: GridPoint) -> CGPoint {
@@ -337,19 +377,20 @@ final class RoomScene: SKScene {
         guard let room = builtRoom else { return GridPoint(col: 0, row: 0) }
         let blocked = walkBlocked()
         var free: [GridPoint] = []
-        for r in 0..<room.grid.rows {
-            for c in 0..<room.grid.cols where !blocked.contains(GridPoint(col: c, row: r)) {
+        let grid = Treehouse.floorGrid(for: room)
+        for r in 0..<grid.rows {
+            for c in 0..<grid.cols where !blocked.contains(GridPoint(col: c, row: r)) {
                 free.append(GridPoint(col: c, row: r))
             }
         }
-        return free.randomElement() ?? GridPoint(col: room.grid.cols / 2, row: 0)
+        return free.randomElement() ?? GridPoint(col: grid.cols / 2, row: 0)
     }
 
     /// A walk from where the player stands to a random square they can reach, as a list of
     /// square centres. Steps go left/right/forward/back between free squares only (breadth-first
     /// search), so the walk bends around furniture. Empty if they're boxed in.
     private func randomPath(from floor: CGPoint) -> [CGPoint] {
-        guard let grid = builtRoom?.grid else { return [] }
+        guard let grid = builtRoom.map(Treehouse.floorGrid) else { return [] }
         let blocked = walkBlocked()
         let start = cell(at: floor, in: grid)
         var cameFrom: [GridPoint: GridPoint] = [:]
@@ -377,7 +418,7 @@ final class RoomScene: SKScene {
 
     /// Furniture moved: anyone whose walk now crosses it stops and plans a new one.
     private func replanBlockedWalks() {
-        guard let grid = builtRoom?.grid else { return }
+        guard let grid = builtRoom.map(Treehouse.floorGrid) else { return }
         let blocked = walkBlocked()
         for node in visitors.values {
             let ahead = ([node.floor, node.target] + node.path).map { cell(at: $0, in: grid) }

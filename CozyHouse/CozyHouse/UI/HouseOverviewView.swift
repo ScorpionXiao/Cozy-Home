@@ -22,6 +22,9 @@ struct HouseOverviewView: View {
                         treePicture
                             .frame(width: geo.size.width, height: height)
                         ForEach(placedRooms) { entry in
+                            marker(entry.room, spot: entry.spot, s: s)
+                        }
+                        ForEach(placedRooms) { entry in
                             kindOutside(entry, s: s)
                         }
                         people(s: s)
@@ -39,15 +42,32 @@ struct HouseOverviewView: View {
                     .frame(width: geo.size.width, height: height, alignment: .topLeading)
             }
             .defaultScrollAnchor(.bottom)       // start at the bottom of the tree, like the demo
+            // No bottom bar any more: the tree runs to the bottom of the screen (Shop and Decorate float on it).
+            .contentMargins(.bottom, 0, for: .scrollContent)
         }
         .ignoresSafeArea(edges: .top)
+    }
+
+    /// An invisible box over a room's tap area (laid out with padding, not offset, so its frame is really there):
+    /// what the first-steps guide spotlights.
+    private func marker(_ room: Room, spot: TreeCatalog.Spot, s: CGFloat) -> some View {
+        let r = rect(spot.r, s)
+        return Color.clear
+            .frame(width: r.width, height: r.height)
+            .spotlightTarget("room-" + room.id)
+            .padding(.leading, max(r.minX, 0))
+            .padding(.top, max(r.minY, 0))
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 
     /// The tree grows with the house: the empty tree, plus the painted room of everyone who lives
     /// here (and the reading nook), cut out of the full tree picture. See Treehouse.grownAreas.
     @ViewBuilder
     private var treePicture: some View {
-        if let image = NodeFactory.image(named: tree.img) {
+        if let decks = NodeFactory.image(named: Treehouse.decksTreePicture) {
+            Image(uiImage: decks).resizable()           // bare decks at the players' spots
+        } else if let image = NodeFactory.image(named: tree.img) {
             if let empty = NodeFactory.image(named: Treehouse.emptyTreePicture) {
                 let grown = placedRooms.map(\.key).filter { Treehouse.grownAreas[$0] != nil }.sorted()
                 ZStack {
@@ -140,13 +160,8 @@ struct HouseOverviewView: View {
 
     private func plaque(_ room: Room) -> some View {
         HStack(spacing: 6) {
-            if room.kind == .bedroom, let look = store.avatar(of: room.ownerID) {
-                AvatarFace(look: look, size: 20)
-            } else if room.kind == .bedroom {
-                Circle()
-                    .fill(Color(hex: avatarColor(room.ownerID)))
-                    .frame(width: 18, height: 18)
-                    .overlay(Text(initial(of: room.ownerID)).font(.system(size: 10, weight: .bold)).foregroundStyle(.white))
+            if room.kind == .bedroom {
+                AvatarFace(look: store.displayLook(of: room.ownerID), size: 20)
             } else {
                 Circle().fill(Color(hex: "#7FA36B")).frame(width: 12, height: 12)
                     .overlay(Circle().strokeBorder(Color(hex: "#3B3D40"), lineWidth: 1.5))
@@ -165,7 +180,7 @@ struct HouseOverviewView: View {
 
     private func emptySpot(_ spot: TreeCatalog.Spot, s: CGFloat) -> some View {
         Button(action: onInvite) {
-            Label("Room for a friend", systemImage: "person.badge.plus")
+            Label("Invite a friend", systemImage: "person.badge.plus")
                 .font(.system(size: 13, weight: .bold, design: .rounded))
                 .foregroundStyle(Color(hex: "#5A3D29"))
                 .padding(.horizontal, 10).padding(.vertical, 6)
@@ -199,8 +214,8 @@ struct HouseOverviewView: View {
     @ViewBuilder
     private func character(_ member: String, at point: [Double], k: Double, s: CGFloat) -> some View {
         let look = Treehouse.look(forMemberIndex: store.lookIndex(of: member))
-        if let avatar = store.avatar(of: member) {
-            // The character they made: a little wider than the design's three, to stand as tall.
+        if let avatar = Optional(store.displayLook(of: member)) {
+            // Their character (one of the five): a little wider than the design's three, to stand as tall.
             let image = AvatarArt.image(avatar)
             let width = CGFloat(112 * k) * s
             let height = width * image.size.height / max(image.size.width, 1)

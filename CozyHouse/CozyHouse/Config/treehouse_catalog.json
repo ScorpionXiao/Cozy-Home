@@ -295,7 +295,7 @@
   "#7FA36B",
   "#B07AC0"
  ],
- "startCoins": 2000,
+ "startCoins": 500,
  "maxPlayers": 3,
  "pieces": {
   "bed_single": {
@@ -979,6 +979,654 @@
    "ih": 600,
    "cols": 2,
    "rows": 1
+  },
+  "wb_bed": {
+   "name": "Log bed",
+   "kind": "floor",
+   "price": 400,
+   "w": 1.15,
+   "img": "wb_bed",
+   "iw": 354,
+   "ih": 332,
+   "cols": 2,
+   "rows": 3
+  },
+  "wb_stool": {
+   "name": "Mushroom stool",
+   "kind": "floor",
+   "price": 180,
+   "w": 0.5,
+   "img": "wb_stool",
+   "iw": 248,
+   "ih": 230,
+   "cols": 1,
+   "rows": 1
+  },
+  "wb_table": {
+   "name": "Stump table",
+   "kind": "floor",
+   "price": 200,
+   "w": 0.85,
+   "img": "wb_table",
+   "iw": 327,
+   "ih": 225,
+   "cols": 2,
+   "rows": 1
+  },
+  "wb_lamp": {
+   "name": "Mushroom lamp",
+   "kind": "floor",
+   "price": 240,
+   "w": 0.6,
+   "img": "wb_lamp",
+   "iw": 233,
+   "ih": 305,
+   "cols": 1,
+   "rows": 1
+  },
+  "wb_bookshelf": {
+   "name": "Hollow-log bookshelf",
+   "kind": "floor",
+   "price": 320,
+   "w": 0.95,
+   "img": "wb_bookshelf",
+   "iw": 316,
+   "ih": 365,
+   "cols": 2,
+   "rows": 1
+  },
+  "wb_rug": {
+   "name": "Moss rug",
+   "kind": "rug",
+   "price": 160,
+   "w": 1.9,
+   "img": "wb_rug",
+   "iw": 386,
+   "ih": 214,
+   "cols": 4,
+   "rows": 2
+  },
+  "wb_terrarium": {
+   "name": "Fern terrarium",
+   "kind": "floor",
+   "price": 220,
+   "w": 0.5,
+   "img": "wb_terrarium",
+   "iw": 257,
+   "ih": 331,
+   "cols": 1,
+   "rows": 1
+  },
+  "wb_shelf": {
+   "name": "Acorn shelf",
+   "kind": "wall",
+   "price": 140,
+   "w": 0.95,
+   "img": "wb_shelf",
+   "iw": 371,
+   "ih": 219,
+   "cols": 0,
+   "rows": 0
+  },
+  "mn_bed": {
+   "name": "Crescent bed",
+   "kind": "floor",
+   "price": 420,
+   "w": 1.15,
+   "img": "mn_bed",
+   "iw": 345,
+   "ih": 348,
+   "cols": 2,
+   "rows": 3
+  },
+  "mn_pouf": {
+   "name": "Moon pouf",
+   "kind": "floor",
+   "price": 160,
+   "w": 0.66,
+   "img": "mn_pouf",
+   "iw": 278,
+   "ih": 225,
+   "cols": 1,
+   "rows": 1
+  },
+  "mn_table": {
+   "name": "Cloud bedside table",
+   "kind": "floor",
+   "price": 180,
+   "w": 0.62,
+   "img": "mn_table",
+   "iw": 308,
+   "ih": 244,
+   "cols": 1,
+   "rows": 1
+  },
+  "mn_lamp": {
+   "name": "Moon lamp",
+   "kind": "floor",
+   "price": 220,
+   "w": 0.5,
+   "img": "mn_lamp",
+   "iw": 197,
+   "ih": 309,
+   "cols": 1,
+   "rows": 1
+  },
+  "mn_cabinet": {
+   "name": "Starry wardrobe",
+   "kind": "floor",
+   "price": 280,
+   "w": 0.8,
+   "img": "mn_cabinet",
+   "iw": 290,
+   "ih": 358,
+   "cols": 2,
+   "rows": 1
+  },
+  "mn_rug": {
+   "name": "Cloud rug",
+   "kind": "rug",
+   "price": 180,
+   "w": 1.9,
+   "img": "mn_rug",
+   "iw": 371,
+   "ih": 223,
+   "cols": 4,
+   "rows": 2
+  },
+  "mn_jar": {
+   "name": "Firefly jar",
+   "kind": "floor",
+   "price": 240,
+   "w": 0.45,
+   "img": "mn_jar",
+   "iw": 233,
+   "ih": 312,
+   "cols": 1,
+   "rows": 1
+  },
+  "mn_mobile": {
+   "name": "Moon mobile",
+   "kind": "wall",
+   "price": 140,
+   "w": 0.62,
+   "img": "mn_mobile",
+   "iw": 256,
+   "ih": 342,
+   "cols": 0,
+   "rows": 0
+  },
+  "sp_bed": {
+   "name": "Gingham bed",
+   "kind": "floor",
+   "price": 380,
+   "w": 1.15,
+   "img": "sp_bed",
+   "iw": 600,
+   "ih": 576,
+   "cols": 2,
+   "rows": 3
+  },
+  "sp_chair": {
+   "name": "Strawberry chair",
+   "kind": "floor",
+   "price": 220,
+   "w": 0.8,
+   "img": "sp_chair",
+   "iw": 291,
+   "ih": 316,
+   "cols": 2,
+   "rows": 2
+  },
+  "sp_table": {
+   "name": "Picnic table",
+   "kind": "floor",
+   "price": 180,
+   "w": 0.85,
+   "img": "sp_table",
+   "iw": 318,
+   "ih": 224,
+   "cols": 2,
+   "rows": 1
+  },
+  "sp_lamp": {
+   "name": "Strawberry lamp",
+   "kind": "floor",
+   "price": 180,
+   "w": 0.5,
+   "img": "sp_lamp",
+   "iw": 247,
+   "ih": 321,
+   "cols": 1,
+   "rows": 1
+  },
+  "sp_dresser": {
+   "name": "Scalloped dresser",
+   "kind": "floor",
+   "price": 300,
+   "w": 0.8,
+   "img": "sp_dresser",
+   "iw": 308,
+   "ih": 308,
+   "cols": 2,
+   "rows": 1
+  },
+  "sp_rug": {
+   "name": "Gingham rug",
+   "kind": "rug",
+   "price": 140,
+   "w": 1.9,
+   "img": "sp_rug",
+   "iw": 393,
+   "ih": 207,
+   "cols": 4,
+   "rows": 2
+  },
+  "sp_basket": {
+   "name": "Strawberry basket",
+   "kind": "floor",
+   "price": 120,
+   "w": 0.62,
+   "img": "sp_basket",
+   "iw": 318,
+   "ih": 281,
+   "cols": 1,
+   "rows": 1
+  },
+  "sp_picture": {
+   "name": "Strawberry picture",
+   "kind": "wall",
+   "price": 100,
+   "w": 0.62,
+   "img": "sp_picture",
+   "iw": 297,
+   "ih": 315,
+   "cols": 0,
+   "rows": 0
+  },
+  "rd_daybed": {
+   "name": "Walnut daybed",
+   "kind": "floor",
+   "price": 400,
+   "w": 1.4,
+   "img": "rd_daybed",
+   "iw": 382,
+   "ih": 261,
+   "cols": 3,
+   "rows": 3
+  },
+  "rd_chair": {
+   "name": "Big reading chair",
+   "kind": "floor",
+   "price": 340,
+   "w": 0.9,
+   "img": "rd_chair",
+   "iw": 340,
+   "ih": 319,
+   "cols": 2,
+   "rows": 2
+  },
+  "rd_table": {
+   "name": "Tea table",
+   "kind": "floor",
+   "price": 180,
+   "w": 0.75,
+   "img": "rd_table",
+   "iw": 281,
+   "ih": 280,
+   "cols": 2,
+   "rows": 1
+  },
+  "rd_lamp": {
+   "name": "Amber reading lamp",
+   "kind": "floor",
+   "price": 170,
+   "w": 0.62,
+   "img": "rd_lamp",
+   "iw": 209,
+   "ih": 338,
+   "cols": 1,
+   "rows": 1
+  },
+  "rd_bookcase": {
+   "name": "Tall bookcase",
+   "kind": "floor",
+   "price": 320,
+   "w": 0.78,
+   "img": "rd_bookcase",
+   "iw": 270,
+   "ih": 440,
+   "cols": 2,
+   "rows": 1
+  },
+  "rd_rug": {
+   "name": "Braided rug",
+   "kind": "rug",
+   "price": 180,
+   "w": 1.8,
+   "img": "rd_rug",
+   "iw": 372,
+   "ih": 218,
+   "cols": 4,
+   "rows": 2
+  },
+  "rd_tea": {
+   "name": "Tea tray",
+   "kind": "floor",
+   "price": 130,
+   "w": 0.62,
+   "img": "rd_tea",
+   "iw": 319,
+   "ih": 215,
+   "cols": 1,
+   "rows": 1
+  },
+  "rd_cloud": {
+   "name": "Rain cloud",
+   "kind": "wall",
+   "price": 150,
+   "w": 0.6,
+   "img": "rd_cloud",
+   "iw": 277,
+   "ih": 344,
+   "cols": 0,
+   "rows": 0
+  },
+  "te_bed": {
+   "name": "Canopy camp bed",
+   "kind": "floor",
+   "price": 420,
+   "w": 1.15,
+   "img": "te_bed",
+   "iw": 386,
+   "ih": 355,
+   "cols": 2,
+   "rows": 3
+  },
+  "te_chair": {
+   "name": "Explorer's chair",
+   "kind": "floor",
+   "price": 230,
+   "w": 0.55,
+   "img": "te_chair",
+   "iw": 246,
+   "ih": 284,
+   "cols": 1,
+   "rows": 1
+  },
+  "te_trunk": {
+   "name": "Trunk table",
+   "kind": "floor",
+   "price": 260,
+   "w": 0.9,
+   "img": "te_trunk",
+   "iw": 332,
+   "ih": 226,
+   "cols": 2,
+   "rows": 1
+  },
+  "te_lantern": {
+   "name": "Brass lantern",
+   "kind": "floor",
+   "price": 200,
+   "w": 0.4,
+   "img": "te_lantern",
+   "iw": 175,
+   "ih": 317,
+   "cols": 1,
+   "rows": 1
+  },
+  "te_trunks": {
+   "name": "Stacked trunks",
+   "kind": "floor",
+   "price": 320,
+   "w": 0.8,
+   "img": "te_trunks",
+   "iw": 297,
+   "ih": 322,
+   "cols": 2,
+   "rows": 1
+  },
+  "te_rug": {
+   "name": "Compass rug",
+   "kind": "rug",
+   "price": 200,
+   "w": 1.8,
+   "img": "te_rug",
+   "iw": 394,
+   "ih": 256,
+   "cols": 4,
+   "rows": 2
+  },
+  "te_telescope": {
+   "name": "Brass telescope",
+   "kind": "floor",
+   "price": 380,
+   "w": 0.7,
+   "img": "te_telescope",
+   "iw": 251,
+   "ih": 330,
+   "cols": 1,
+   "rows": 1
+  },
+  "te_map": {
+   "name": "Explorer's map",
+   "kind": "wall",
+   "price": 180,
+   "w": 0.85,
+   "img": "te_map",
+   "iw": 347,
+   "ih": 337,
+   "cols": 0,
+   "rows": 0
+  },
+  "fg_bed": {
+   "name": "Petal bed",
+   "kind": "floor",
+   "price": 440,
+   "w": 1.15,
+   "img": "fg_bed",
+   "iw": 341,
+   "ih": 334,
+   "cols": 2,
+   "rows": 3
+  },
+  "fg_chair": {
+   "name": "Tulip chair",
+   "kind": "floor",
+   "price": 260,
+   "w": 0.72,
+   "img": "fg_chair",
+   "iw": 262,
+   "ih": 284,
+   "cols": 2,
+   "rows": 2
+  },
+  "fg_table": {
+   "name": "Daisy table",
+   "kind": "floor",
+   "price": 220,
+   "w": 0.85,
+   "img": "fg_table",
+   "iw": 318,
+   "ih": 228,
+   "cols": 2,
+   "rows": 1
+  },
+  "fg_lamp": {
+   "name": "Bellflower lamp",
+   "kind": "floor",
+   "price": 260,
+   "w": 0.75,
+   "img": "fg_lamp",
+   "iw": 294,
+   "ih": 325,
+   "cols": 1,
+   "rows": 1
+  },
+  "fg_cabinet": {
+   "name": "Vine cabinet",
+   "kind": "floor",
+   "price": 320,
+   "w": 0.8,
+   "img": "fg_cabinet",
+   "iw": 290,
+   "ih": 353,
+   "cols": 2,
+   "rows": 1
+  },
+  "fg_rug": {
+   "name": "Daisy rug",
+   "kind": "rug",
+   "price": 180,
+   "w": 1.8,
+   "img": "fg_rug",
+   "iw": 332,
+   "ih": 207,
+   "cols": 4,
+   "rows": 2
+  },
+  "fg_planter": {
+   "name": "Fairy-garden planter",
+   "kind": "floor",
+   "price": 300,
+   "w": 0.7,
+   "img": "fg_planter",
+   "iw": 322,
+   "ih": 317,
+   "cols": 1,
+   "rows": 1
+  },
+  "fg_garland": {
+   "name": "Butterfly garland",
+   "kind": "wall",
+   "price": 160,
+   "w": 1.0,
+   "img": "fg_garland",
+   "iw": 357,
+   "ih": 141,
+   "cols": 0,
+   "rows": 0
+  },
+  "bk_flowerbox": {
+   "name": "Railing flower box",
+   "kind": "wall",
+   "price": 120,
+   "w": 0.9,
+   "img": "bk_flowerbox",
+   "iw": 327,
+   "ih": 224,
+   "cols": 0,
+   "rows": 0,
+   "at": [
+    0,
+    16
+   ]
+  },
+  "bk_bunting": {
+   "name": "Bunting",
+   "kind": "wall",
+   "price": 90,
+   "w": 1.5,
+   "img": "bk_bunting",
+   "iw": 343,
+   "ih": 126,
+   "cols": 0,
+   "rows": 0,
+   "at": [
+    0,
+    15
+   ]
+  },
+  "bk_ivy": {
+   "name": "Flowering ivy",
+   "kind": "wall",
+   "price": 130,
+   "w": 1.2,
+   "img": "bk_ivy",
+   "iw": 352,
+   "ih": 149,
+   "cols": 0,
+   "rows": 0,
+   "at": [
+    6,
+    16
+   ]
+  },
+  "bk_lights": {
+   "name": "Fairy-light garland",
+   "kind": "wall",
+   "price": 150,
+   "w": 1.4,
+   "img": "bk_lights",
+   "iw": 339,
+   "ih": 115,
+   "cols": 0,
+   "rows": 0,
+   "at": [
+    6,
+    15
+   ]
+  },
+  "bk_door": {
+   "name": "Fairy door",
+   "kind": "floor",
+   "price": 220,
+   "w": 0.75,
+   "img": "bk_door",
+   "iw": 327,
+   "ih": 315,
+   "cols": 1,
+   "rows": 1,
+   "at": [
+    3,
+    7
+   ]
+  },
+  "bk_window": {
+   "name": "Round shuttered window",
+   "kind": "wall",
+   "price": 280,
+   "w": 0.9,
+   "img": "bk_window",
+   "iw": 334,
+   "ih": 302,
+   "cols": 0,
+   "rows": 0,
+   "at": [
+    3,
+    10
+   ]
+  },
+  "bk_birdhouse": {
+   "name": "Birdhouse",
+   "kind": "wall",
+   "price": 140,
+   "w": 0.5,
+   "img": "bk_birdhouse",
+   "iw": 224,
+   "ih": 302,
+   "cols": 0,
+   "rows": 0,
+   "at": [
+    2,
+    8
+   ]
+  },
+  "bk_chime": {
+   "name": "Wind chime",
+   "kind": "wall",
+   "price": 130,
+   "w": 0.38,
+   "img": "bk_chime",
+   "iw": 154,
+   "ih": 343,
+   "cols": 0,
+   "rows": 0,
+   "at": [
+    5,
+    8
+   ]
   }
  },
  "aisles": [
@@ -986,6 +1634,12 @@
    "name": "Beds",
    "icon": "st_bed_coral",
    "pieces": [
+    "wb_bed",
+    "mn_bed",
+    "sp_bed",
+    "rd_daybed",
+    "te_bed",
+    "fg_bed",
     "bed_single",
     "bed_double",
     "s_bunk",
@@ -1008,6 +1662,12 @@
    "name": "Chairs",
    "icon": "st_armchair_sage",
    "pieces": [
+    "wb_stool",
+    "mn_pouf",
+    "sp_chair",
+    "rd_chair",
+    "te_chair",
+    "fg_chair",
     "chair",
     "s_beanbag",
     "st_chair_cafe",
@@ -1024,6 +1684,11 @@
    "name": "Tables",
    "icon": "st_coffeetable",
    "pieces": [
+    "wb_table",
+    "sp_table",
+    "rd_table",
+    "te_trunk",
+    "fg_table",
     "desk",
     "st_desk",
     "coffeetable",
@@ -1036,6 +1701,13 @@
    "name": "Storage",
    "icon": "st_bookshelf",
    "pieces": [
+    "wb_bookshelf",
+    "mn_table",
+    "mn_cabinet",
+    "sp_dresser",
+    "rd_bookcase",
+    "te_trunks",
+    "fg_cabinet",
     "nightstand",
     "s_basket",
     "bookcase",
@@ -1060,6 +1732,12 @@
    "name": "Lighting",
    "icon": "st_lamp_dome",
    "pieces": [
+    "wb_lamp",
+    "mn_lamp",
+    "sp_lamp",
+    "rd_lamp",
+    "te_lantern",
+    "fg_lamp",
     "floorlamp",
     "st_lamp_ochre",
     "lights",
@@ -1072,6 +1750,12 @@
    "name": "Rugs",
    "icon": "st_rug_check",
    "pieces": [
+    "wb_rug",
+    "mn_rug",
+    "sp_rug",
+    "rd_rug",
+    "te_rug",
+    "fg_rug",
     "rug",
     "rug_cream",
     "st_rug_woven",
@@ -1083,6 +1767,8 @@
    "name": "Plants",
    "icon": "st_monstera",
    "pieces": [
+    "wb_terrarium",
+    "fg_planter",
     "monstera",
     "s_snake",
     "st_monstera",
@@ -1092,9 +1778,33 @@
    ]
   },
   {
+   "name": "Outdoor",
+   "icon": "bk_flowerbox",
+   "pieces": [
+    "bk_flowerbox",
+    "bk_bunting",
+    "bk_ivy",
+    "bk_lights",
+    "bk_door",
+    "bk_window",
+    "bk_birdhouse",
+    "bk_chime"
+   ]
+  },
+  {
    "name": "Decor",
    "icon": "st_fountain",
    "pieces": [
+    "wb_shelf",
+    "mn_jar",
+    "mn_mobile",
+    "sp_basket",
+    "sp_picture",
+    "rd_tea",
+    "rd_cloud",
+    "te_telescope",
+    "te_map",
+    "fg_garland",
     "s_cabana",
     "easel",
     "frame",
