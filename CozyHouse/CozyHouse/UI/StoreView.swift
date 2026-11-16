@@ -76,7 +76,10 @@ struct StoreView: View {
                 HStack(spacing: 8) {
                     Spacer()
                     CoinPill(coins: store.wallet.coins)
-                    Button(action: onClose) {
+                    Button {
+                        Sound.play("ui_sheet_down")
+                        onClose()
+                    } label: {
                         Image(systemName: "xmark").font(.system(size: 14, weight: .bold)).foregroundStyle(brown)
                             .frame(width: 32, height: 32)
                             .background(Circle().fill(TH.card))
@@ -110,7 +113,7 @@ struct StoreView: View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 6) {
                 ForEach(Self.aisles) { a in
-                    Button { withAnimation { aisle = a.id } } label: {
+                    Button { Haptics.selection(); Sound.play("ui_tab"); withAnimation { aisle = a.id } } label: {
                         VStack(spacing: 4) {
                             picture(a.icon).frame(width: 56, height: 40)
                             Text(a.name).font(OB.text(13))
@@ -160,7 +163,7 @@ struct StoreView: View {
     }
 
     private func card(_ ware: Ware) -> some View {
-        Button { pick = pick == ware ? nil : ware } label: {
+        Button { Haptics.selection(); Sound.play("ui_pop"); pick = pick == ware ? nil : ware } label: {
             VStack(spacing: 6) {
                 RoundedRectangle(cornerRadius: 18)
                     .fill(pick == ware ? TH.butter : TH.card)
@@ -243,9 +246,17 @@ struct StoreView: View {
     }
 
     private func buy(_ ware: Ware) {
+        let bought: Bool
         switch ware {
-        case .kind(let k): store.buy(k)
-        case .piece(let d): store.buy(d)
+        case .kind(let k): bought = store.buy(k)
+        case .piece(let d): bought = store.buy(d)
+        }
+        if bought {
+            Haptics.success()
+            Sound.play("jg_buy")
+        } else {
+            Haptics.warning()
+            Sound.play("ui_warn")
         }
     }
 

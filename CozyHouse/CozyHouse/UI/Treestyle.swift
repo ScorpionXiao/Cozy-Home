@@ -91,7 +91,7 @@ struct THSheetHeader: View {
             if let onDone {
                 HStack {
                     Spacer()
-                    Button(action: onDone) { THButtonLabel(title: "Done", size: 15, height: 34) }
+                    Button { Sound.play("ui_sheet_down"); onDone() } label: { THButtonLabel(title: "Done", size: 15, height: 34) }
                         .buttonStyle(PressStyle())
                 }
             }

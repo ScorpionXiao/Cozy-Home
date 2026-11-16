@@ -97,9 +97,16 @@ struct CoachCard: View {
 
     private func tap(_ step: Int) {
         switch step {
-        case 1: onOpenStore()
-        case 2: onInvite()
-        default: store.setCoachStep(4)      // closes the guide for good
+        case 1:
+            Sound.play("shop_open")
+            onOpenStore()
+        case 2:
+            Sound.play("ui_sheet_up")
+            onInvite()
+        default:
+            Haptics.light()
+            Sound.play("ui_save")
+            store.setCoachStep(4)           // closes the guide for good
         }
     }
 }
@@ -142,6 +149,8 @@ struct InviteSheet: View {
 
                 Button {
                     UIPasteboard.general.string = house.id
+                    Haptics.light()
+                    Sound.play("ui_copy")
                     store.status = "Code \(house.id) copied. Send it to a friend!"
                     onCopied()
                 } label: {

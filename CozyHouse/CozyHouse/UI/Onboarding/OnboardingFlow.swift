@@ -29,7 +29,11 @@ struct SplashView: View {
                 }
                 .box(42, 725, 317, 87)
             } else {
-                OBButton(title: "Enter", arrow: true, size: 44, radius: 32, enabled: store.ready, action: onEnter)
+                OBButton(title: "Enter", arrow: true, size: 44, radius: 32, enabled: store.ready) {
+                    Haptics.light()
+                    Sound.play("ui_enter")
+                    onEnter()
+                }
                     .box(42, 725, 317, 87)
             }
         }
@@ -142,6 +146,7 @@ struct OnboardingFlow: View {
     /// The short "Climbing up to…" moment, then into the treehouse.
     private func climb(to name: String) {
         climbingTo = name
+        Sound.play("sfx_ladder")
         go(.climbing)
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 1_300_000_000)
@@ -205,7 +210,11 @@ struct OnboardingFlow: View {
     private func option<Icon: View>(title: String, sub: String, fill: Color, titleColor: Color, subColor: Color,
                                     goFill: Color, degrees: Double, action: @escaping () -> Void,
                                     @ViewBuilder icon: () -> Icon) -> some View {
-        Button(action: action) {
+        Button {
+            Haptics.light()
+            Sound.play("ui_card")
+            action()
+        } label: {
             HStack(spacing: 12) {
                 icon()
                     .frame(width: 72, height: 72)
@@ -294,7 +303,7 @@ struct OnboardingFlow: View {
                     }
                     HStack(spacing: 8) {
                         chip(ideas[2])
-                        Button { ideaPage += 1 } label: {
+                        Button { Sound.play("ui_dice"); ideaPage += 1 } label: {
                             OBIcon(name: "dice", size: 22)
                                 .frame(width: 40, height: 40)
                                 .background(Circle().fill(OB.white))
@@ -314,6 +323,8 @@ struct OnboardingFlow: View {
 
     private func chip(_ idea: String) -> some View {
         Button {
+            Haptics.selection()
+            Sound.play("ui_pop")
             houseName = idea
             nameError = ""
         } label: {
@@ -334,14 +345,19 @@ struct OnboardingFlow: View {
         guard !working else { return }
         typing = false
         working = true
+        Sound.play("sfx_plant")
         Task { @MainActor in
             let planted = await store.createHouse(name: name)
             working = false
             if planted {
+                Haptics.success()
+                Sound.play("jg_planted")
                 houseName = name
                 builtIt = true
                 go(.ready)
             } else {
+                Haptics.error()
+                Sound.play("ui_error")
                 nameError = store.status
             }
         }
@@ -388,10 +404,14 @@ struct OnboardingFlow: View {
             HStack(spacing: 10) {
                 pill("Copy code", fill: OB.cream) {
                     UIPasteboard.general.string = houseCode
+                    Haptics.light()
+                    Sound.play("ui_copy")
                     say("Copied \(houseCode). Send it to a friend!")
                 }
                 pill("Copy invite", fill: OB.white) {
                     UIPasteboard.general.string = "Come live in my treehouse in Cosy Home! House code: \(houseCode)"
+                    Haptics.light()
+                    Sound.play("ui_copy")
                     say("Invite message copied. Paste it in any chat.")
                 }
             }
@@ -538,6 +558,7 @@ struct OnboardingFlow: View {
                     .box(0, 840, 402, 20)
             } else {
                 Button {
+                    Sound.play("ui_card")
                     houseName = ""
                     nameError = ""
                     go(.name)
@@ -581,6 +602,10 @@ struct OnboardingFlow: View {
                 .onChange(of: code) { _, new in
                     let clean = String(new.filter(\.isNumber).prefix(4))
                     if clean != new { code = clean; return }
+                    if !clean.isEmpty {
+                        Haptics.selection()
+                        Sound.play("ui_digit\(clean.count)")
+                    }
                     lookup = nil
                     if clean.count == 4 { check() }
                 }
@@ -631,7 +656,15 @@ struct OnboardingFlow: View {
         Task { @MainActor in
             let result = await store.lookUp(code: asked)
             working = false
-            if code == asked { lookup = result }
+            guard code == asked else { return }
+            lookup = result
+            if case .found = result {
+                Haptics.success()
+                Sound.play("ui_found")
+            } else {
+                Haptics.error()
+                Sound.play("ui_error")
+            }
         }
     }
 
@@ -648,9 +681,13 @@ struct OnboardingFlow: View {
             let joined = await store.join(code: house.id)
             working = false
             if joined {
+                Haptics.success()
+                Sound.play("jg_movein")
                 builtIt = false
                 climb(to: house.name)
             } else {
+                Haptics.error()
+                Sound.play("ui_error")
                 lookup = .failed(store.status)
             }
         }

@@ -30,7 +30,7 @@ struct HouseOverviewView: View {
                             plaque(entry.room)
                                 .fixedSize()
                                 .position(x: entry.spot.p[0] * s, y: entry.spot.p[1] * s)
-                                .onTapGesture { onEnter(entry.room) }
+                                .onTapGesture { Haptics.light(); Sound.play("sfx_door_open"); onEnter(entry.room) }
                         }
                         ForEach(emptySpots, id: \.self) { key in
                             if let spot = tree.spots[key] { emptySpot(spot, s: s) }
@@ -129,7 +129,7 @@ struct HouseOverviewView: View {
 
     private func tapArea(_ room: Room, spot: TreeCatalog.Spot, s: CGFloat) -> some View {
         let r = rect(spot.r, s)
-        return Button { onEnter(room) } label: {
+        return Button { Haptics.light(); Sound.play("sfx_door_open"); onEnter(room) } label: {
             Color.white.opacity(0.001)
         }
         .buttonStyle(.plain)
@@ -164,7 +164,7 @@ struct HouseOverviewView: View {
     }
 
     private func emptySpot(_ spot: TreeCatalog.Spot, s: CGFloat) -> some View {
-        Button(action: onInvite) {
+        Button { Sound.play("ui_sheet_up"); onInvite() } label: {
             Label("Room for a friend", systemImage: "person.badge.plus")
                 .font(OB.text(13))
                 .foregroundStyle(TH.brown)

@@ -8,6 +8,9 @@ struct HouseSettingsView: View {
     @State private var nickname = ""
     @State private var houseName = ""
     @State private var confirmDelete = false
+    @AppStorage(Haptics.settingKey) private var hapticsOn = true
+    @AppStorage(Sound.musicKey) private var musicOn = true
+    @AppStorage(Sound.effectsKey) private var effectsOn = true
 
     var body: some View {
         NavigationStack {
@@ -28,8 +31,12 @@ struct HouseSettingsView: View {
                         .padding(.vertical, 14)
                         ShareLink("Send code to a teammate", item: "Join my Cozy House with code \(house.id)")
                             .font(OB.text(15))
-                        Button("Copy code") { UIPasteboard.general.string = house.id }
-                            .font(OB.text(15))
+                        Button("Copy code") {
+                            UIPasteboard.general.string = house.id
+                            Haptics.light()
+                            Sound.play("ui_copy")
+                        }
+                        .font(OB.text(15))
                     } footer: {
                         footer("On the other phone: Enter → Join a friend → type this code. They get their own room on the tree automatically.")
                     }
@@ -66,7 +73,7 @@ struct HouseSettingsView: View {
                         }
                         if store.isOwner {
                             Stepper("Max players: \(house.maxPlayers)",
-                                    value: Binding(get: { house.maxPlayers }, set: { store.setMaxPlayers($0) }),
+                                    value: Binding(get: { house.maxPlayers }, set: { Haptics.selection(); Sound.play("ui_tab"); store.setMaxPlayers($0) }),
                                     in: max(1, house.members.count)...max(GameConfig.maxPlayersLimit, house.members.count, house.maxPlayers))
                                 .font(OB.text(15))
                         }
@@ -83,9 +90,18 @@ struct HouseSettingsView: View {
                     Section {
                         TextField("Nickname", text: $nickname)
                             .font(OB.text(15))
-                            .onSubmit { store.setNickname(nickname) }
-                        Button("Save nickname") { store.setNickname(nickname) }
+                            .onSubmit { Haptics.light(); Sound.play("ui_save"); store.setNickname(nickname) }
+                        Button("Save nickname") { Haptics.light(); Sound.play("ui_save"); store.setNickname(nickname) }
                             .font(OB.text(15))
+                        Toggle("Music", isOn: $musicOn)
+                            .font(OB.text(15))
+                            .onChange(of: musicOn) { _, _ in Sound.shared.musicSettingChanged() }
+                        Toggle("Sound effects", isOn: $effectsOn)
+                            .font(OB.text(15))
+                            .onChange(of: effectsOn) { _, on in if on { Sound.play("ui_pop") } }
+                        Toggle("Vibration", isOn: $hapticsOn)
+                            .font(OB.text(15))
+                            .onChange(of: hapticsOn) { _, on in if on { Haptics.light() } }
                         Text("Player ID: \(store.uid.prefix(8))…")
                             .font(OB.text(11)).foregroundStyle(TH.soft)
                     } header: {
@@ -97,15 +113,15 @@ struct HouseSettingsView: View {
                         Section {
                             TextField("House name", text: $houseName)
                                 .font(OB.text(15))
-                                .onSubmit { store.renameHouse(houseName) }
-                            Button("Save name") { store.renameHouse(houseName) }
+                                .onSubmit { Haptics.light(); Sound.play("ui_save"); store.renameHouse(houseName) }
+                            Button("Save name") { Haptics.light(); Sound.play("ui_save"); store.renameHouse(houseName) }
                                 .font(OB.text(15))
                         } header: {
                             THHeader(text: "House name")
                         }
                         .listRowBackground(TH.card)
                         Section {
-                            Button("Delete this house", role: .destructive) { confirmDelete = true }
+                            Button("Delete this house", role: .destructive) { Haptics.warning(); Sound.play("ui_warn"); confirmDelete = true }
                                 .font(OB.text(15))
                                 .foregroundStyle(TH.danger)
                                 .disabled(store.busy)
@@ -116,6 +132,8 @@ struct HouseSettingsView: View {
                     } else {
                         Section {
                             Button("Leave house", role: .destructive) {
+                                Haptics.warning()
+                                Sound.play("ui_warn")
                                 dismiss()
                                 Task { await store.leaveHouse() }
                             }
@@ -139,6 +157,7 @@ struct HouseSettingsView: View {
             .confirmationDialog("Delete \(store.house?.name ?? "this house") for everyone?",
                                 isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete house", role: .destructive) {
+                    Haptics.medium()
                     dismiss()
                     Task { await store.deleteHouse() }
                 }
@@ -162,7 +181,7 @@ struct HouseSettingsView: View {
                 } else {
                     Toggle(isOn: Binding(
                         get: { store.canEdit(room, player: member) },
-                        set: { store.setPermission($0, for: member, in: room) })) {
+                        set: { Haptics.selection(); Sound.play("ui_pop"); store.setPermission($0, for: member, in: room) })) {
                         HStack(spacing: 10) {
                             AvatarFace(look: store.avatar(of: member), size: 26,
                                        fallback: Treehouse.look(forMemberIndex: store.lookIndex(of: member)).id)
