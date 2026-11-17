@@ -526,30 +526,16 @@ struct HouseView: View {
 
     /// "Try it in your deck?" with Go to my deck / Stay here, in the guide card's style.
     private func leaveCard(_ pick: LeaveToTry) -> some View {
+        // Just the headline and the two buttons (Shannon, 17 Nov: "this needs to be more concise").
         let here: String = {
-            guard let room = store.currentRoom else { return "this room" }
+            guard let room = store.currentRoom else { return "here" }
             let name = store.displayName(of: room)
             return room.kind == .shared ? name.lowercased() : name
         }()
-        let title: String
-        let detail: String
-        switch pick {
-        case .piece(let id):
-            let name = ItemCatalog.item(id)?.name.lowercased() ?? "piece"
-            title = "Try the \(name) in your deck?"
-            detail = "You can't decorate \(here). We'll take you to your deck to try it. Nothing is bought until you tap the green check."
-        case .space(let id):
-            let name = Treehouse.kinds.first(where: { $0.id == id })?.name ?? "space"
-            title = "Try the \(name) on your deck?"
-            detail = "You can't decorate \(here). We'll take you back to the tree to see it on your deck. Nothing is bought until you tap the green check."
-        }
-        return VStack(alignment: .leading, spacing: 0) {
-            Text(title)
+        return VStack(alignment: .center, spacing: 0) {
+            Text("You can't decorate \(here)")
                 .font(.system(size: 17, weight: .heavy, design: .rounded))
-                .padding(.bottom, 4)
-            Text(detail)
-                .font(.system(size: 13, weight: .bold, design: .rounded))
-                .foregroundStyle(Color(hex: "#6E5A48"))
+                .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 10) {
                 Button {
@@ -578,11 +564,11 @@ struct HouseView: View {
                 }
                 .buttonStyle(PressStyleButton())
             }
-            .padding(.top, 12)
+            .padding(.top, 14)
         }
         .foregroundStyle(ink)
-        .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 15)
-        .frame(maxWidth: 340, alignment: .leading)
+        .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 16)
+        .fixedSize()
         .background(RoundedRectangle(cornerRadius: 20).fill(Color(hex: "#FFF8EC")).shadow(color: wood.opacity(0.25), radius: 0, y: 4))
         .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(wood, lineWidth: 2.5))
     }
