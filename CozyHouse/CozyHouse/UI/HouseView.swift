@@ -262,7 +262,7 @@ struct HouseView: View {
         .background(Color(hex: "#F5EFE3").ignoresSafeArea())
         .onChange(of: musicTrack, initial: true) { _, track in Sound.music(track) }
         .fullScreenCover(isPresented: $showCafe) {
-            CafeSimView(onClose: {
+            CafeSimView(myName: store.myName, myCharacter: store.myLook?.character, onClose: {
                 Sound.play("sfx_door_close")
                 showCafe = false
             })

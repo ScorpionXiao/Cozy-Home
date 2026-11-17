@@ -9,6 +9,10 @@ import WebKit
 /// Tree button) on the café deck come back to the app's tree; anywhere else in the sim (a friend's deck after giving)
 /// they come back to the café deck.
 struct CafeSimView: UIViewRepresentable {
+    /// You in the café: your nickname and your character from the app (Shannon, 17 Nov: the same character as in the
+    /// game, not the sim's stand-in). Nil character: the sim's own.
+    var myName: String
+    var myCharacter: String?
     var onClose: () -> Void
 
     static let background = UIColor(red: 0xF2 / 255, green: 0xC6 / 255, blue: 0x90 / 255, alpha: 1)
@@ -19,6 +23,9 @@ struct CafeSimView: UIViewRepresentable {
         let controller = WKUserContentController()
         controller.add(context.coordinator, name: "cafe")
         controller.addUserScript(WKUserScript(source: Self.setup, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        if let me = meScript() {
+            controller.addUserScript(WKUserScript(source: me, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        }
         let config = WKWebViewConfiguration()
         config.userContentController = controller
         let web = WKWebView(frame: .zero, configuration: config)
@@ -37,6 +44,28 @@ struct CafeSimView: UIViewRepresentable {
     }
 
     func updateUIView(_ web: WKWebView, context: Context) {}
+
+    /// Puts your character's picture in place of the sim's "you" (standing, sipping, biting: the same picture; the
+    /// round face: the top of it) and your name, then draws the café again.
+    private func meScript() -> String? {
+        let nameJSON = (try? JSONEncoder().encode(myName)).flatMap { String(data: $0, encoding: .utf8) } ?? "\"You\""
+        var js = "try { PLAYERS.you.n = \(nameJSON);"
+        if let id = myCharacter, let character = Characters.named(id),
+           let front = NodeFactory.image(named: character.picture(.front)), let png = front.pngData() {
+            let body = "data:image/png;base64," + png.base64EncodedString()
+            var face = body
+            if let cg = front.cgImage {
+                let side = min(cg.width, cg.height)
+                if let top = cg.cropping(to: CGRect(x: 0, y: 0, width: side, height: side)),
+                   let facePNG = UIImage(cgImage: top).pngData() {
+                    face = "data:image/png;base64," + facePNG.base64EncodedString()
+                }
+            }
+            js += " P['c2_you'] = P['c2_you_sip'] = P['c2_you_bite'] = '\(body)'; P['c2_you_face'] = '\(face)';"
+        }
+        js += " CAFE.render(); } catch (err) {}"
+        return js
+    }
 
     static func dismantleUIView(_ web: WKWebView, coordinator: Coordinator) {
         web.configuration.userContentController.removeScriptMessageHandler(forName: "cafe")
