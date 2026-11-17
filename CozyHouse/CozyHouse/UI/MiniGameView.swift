@@ -10,7 +10,8 @@ import WebKit
 /// appear. Each chore used to build a new web view and load the 1.4 MB page from scratch: 1.85 s on a simulator.)
 ///
 /// The page tells the app what happened (window.webkit.messageHandlers.cozy): "done" after the player taps the done
-/// card (→ onDone: coins, chore marked done), "close" for the ✕ (→ onClose, nothing earned).
+/// card (→ onDone with where its coin was, for the flying coins: coins, chore marked done), "close" for the ✕ (→ onClose,
+/// nothing earned).
 @MainActor
 final class MiniGames: NSObject, ObservableObject, WKNavigationDelegate, WKScriptMessageHandler {
     static let shared = MiniGames()
@@ -26,7 +27,7 @@ final class MiniGames: NSObject, ObservableObject, WKNavigationDelegate, WKScrip
     private var missing = false
     private var pendingSpec: String?           // asked for before the page had loaded: starts when it has
     private var currentSpec: String?           // the game on screen
-    private var onDone: (() -> Void)?
+    private var onDone: ((CGPoint?) -> Void)?
     private var onClose: (() -> Void)?
     private var session = 0                    // so the last game's late "hide" can't hide the next one
 
@@ -38,7 +39,7 @@ final class MiniGames: NSObject, ObservableObject, WKNavigationDelegate, WKScrip
         web.isHidden = false
     }
 
-    func play(_ chore: Chore, onDone: @escaping () -> Void, onClose: @escaping () -> Void) {
+    func play(_ chore: Chore, onDone: @escaping (CGPoint?) -> Void, onClose: @escaping () -> Void) {
         _ = web
         guard !missing else { onClose(); return }
         // JSON-encode the spec so any words in it reach the page as a plain string.
@@ -147,9 +148,16 @@ final class MiniGames: NSObject, ObservableObject, WKNavigationDelegate, WKScrip
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let body = message.body as? [String: Any], let type = body["type"] as? String else { return }
         switch type {
-        case "done", "close":
+        case "done":
             guard currentSpec != nil else { return }          // a second tap on "done" pays once
-            let then = type == "done" ? onDone : onClose
+            let then = onDone
+            // The done card's coin, in the page's CSS pixels: the web view fills the screen, so these are screen points.
+            let coin = (body["x"] as? Double).flatMap { x in (body["y"] as? Double).map { CGPoint(x: x, y: $0) } }
+            finish()
+            then?(coin)
+        case "close":
+            guard currentSpec != nil else { return }
+            let then = onClose
             finish()
             then?()
         case "error":
@@ -177,30 +185,46 @@ struct MiniGameLayer: UIViewRepresentable {
     func updateUIView(_ box: UIView, context: Context) {}
 }
 
-/// The Activities tab: every chore in the treehouse, room by room, with its coins. Tap one to go to its room and
-/// play it. Done chores show when they turn up again.
+/// The Activities tab: the chores waiting in the treehouse, room by room, with their coins. Tap one to go to its room
+/// and play it. A done chore leaves the list until it turns up again (Shannon, 15 Nov evening); the list checks every
+/// 30 s while it's open.
 struct ActivitiesSheet: View {
     @EnvironmentObject var store: HouseStore
     var onPlay: (Chore) -> Void
 
-    private let ink = Color(hex: "#3B3D40")
+    private let ink = Color(hex: "#4A2F1C")
     private let wood = Color(hex: "#5A3D29")
+    /// Warm parchment with the wooden outline of the Shop drawer and House settings (Shannon, 15 Nov evening: the white
+    /// sheet stood out from the rest of the art).
+    private let parchment = Color(hex: "#F3E2C3")
+    private let card = Color(hex: "#FFF8EC")
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             let now = context.date
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text("Activities").font(.system(size: 24, weight: .heavy, design: .rounded))
+                    HStack(alignment: .center) {
+                        // the wooden title tab, like House settings
+                        Text("Activities").font(.system(size: 22, weight: .heavy, design: .rounded))
+                            .padding(.horizontal, 16).padding(.vertical, 7)
+                            // The drop shadow sits under the tab only (on the whole view it doubled the letters).
+                            .background(RoundedRectangle(cornerRadius: 14).fill(Color(hex: "#F6E7C8"))
+                                .shadow(color: wood.opacity(0.25), radius: 0, y: 3))
+                            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(wood, lineWidth: 2.5))
                         Spacer()
                         CoinPill(coins: store.wallet.coins)
                     }
-                    ForEach(groups(), id: \.room.id) { group in
+                    let list = groups(at: now)
+                    if list.isEmpty {
+                        allDone(now: now)
+                    }
+                    ForEach(list, id: \.room.id) { group in
                         VStack(alignment: .leading, spacing: 8) {
                             Text(store.displayName(of: group.room))
                                 .font(.system(size: 15, weight: .heavy, design: .rounded))
-                                .foregroundStyle(Color(hex: "#8A6240"))
+                                .foregroundStyle(Color(hex: "#7A5232"))
+                                .padding(.leading, 4)
                             ForEach(group.chores) { chore in row(chore, now: now) }
                         }
                     }
@@ -211,42 +235,71 @@ struct ActivitiesSheet: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-        .presentationBackground(Color(hex: "#FFFDF7"))
+        .presentationCornerRadius(26)
+        .presentationBackground {
+            UnevenRoundedRectangle(topLeadingRadius: 26, topTrailingRadius: 26)
+                .fill(parchment)
+                .overlay(UnevenRoundedRectangle(topLeadingRadius: 26, topTrailingRadius: 26)
+                    .strokeBorder(wood, lineWidth: 2.5))
+                .padding(.bottom, -40)                // the outline's bottom edge stays off screen
+        }
     }
 
     private struct Group { let room: Room; let chores: [Chore] }
 
-    private func groups() -> [Group] {
-        let chores = store.chores
+    /// Only the chores waiting now; rooms with none waiting aren't listed.
+    private func groups(at now: Date) -> [Group] {
+        let chores = store.readyChores(at: now)
         return store.rooms.compactMap { room in
             let list = chores.filter { $0.roomID == room.id }
             return list.isEmpty ? nil : Group(room: room, chores: list)
         }
     }
 
+    /// Nothing waiting: say so, and when the next chore turns up.
+    private func allDone(now: Date) -> some View {
+        let next = store.chores.compactMap { store.readyAgain($0) }.filter { $0 > now }.min()
+        return VStack(spacing: 6) {
+            Text("All done!").font(.system(size: 18, weight: .heavy, design: .rounded))
+            Text(next.map { "The next chore turns up in \(Self.duration(from: now, to: $0))." }
+                 ?? "New chores turn up in a while.")
+                .font(.system(size: 13.5, weight: .bold, design: .rounded))
+                .foregroundStyle(Color(hex: "#8A6240"))
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 26)
+        .background(RoundedRectangle(cornerRadius: 18).fill(card).shadow(color: wood.opacity(0.22), radius: 0, y: 4))
+        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(wood, lineWidth: 2))
+    }
+
+    private static func duration(from now: Date, to date: Date) -> String {
+        let mins = max(1, Int(date.timeIntervalSince(now) / 60))
+        return mins >= 60 ? "\(mins / 60)h \(mins % 60)m" : "\(mins)m"
+    }
+
+    /// A waiting chore (done ones aren't listed).
     private func row(_ chore: Chore, now: Date) -> some View {
-        let ready = store.isReady(chore, at: now)
-        return Button { if ready { onPlay(chore) } } label: {
+        Button { onPlay(chore) } label: {
             HStack(spacing: 12) {
                 // The chore's own picture (its prop from the game: the mop and bucket, the leaf basket...), with the
-                // red "!" at its top right while it's waiting, a green check once done.
+                // red "!" at its top right.
                 choreIcon(chore)
                     .frame(width: 52, height: 52)
-                    .background(RoundedRectangle(cornerRadius: 14).fill(Color(hex: ready ? "#FFFDF7" : "#EFE8DD")))
-                    .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color(hex: "#D9C4A3"), lineWidth: 2))
-                    .saturation(ready ? 1 : 0.4)
+                    .background(RoundedRectangle(cornerRadius: 14).fill(Color(hex: "#F6E7C8")))
+                    .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color(hex: "#D9B98C"), lineWidth: 2))
                     .overlay(alignment: .topTrailing) {
-                        Text(ready ? "!" : "✓")
+                        Text("!")
                             .font(.system(size: 13, weight: .black, design: .rounded))
                             .foregroundStyle(.white)
                             .frame(width: 22, height: 22)
-                            .background(Circle().fill(Color(hex: ready ? "#D9503A" : "#7FA36B")))
+                            .background(Circle().fill(Color(hex: "#D9503A")))
                             .overlay(Circle().strokeBorder(wood, lineWidth: 1.8))
                             .offset(x: 7, y: -7)
                     }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(chore.name).font(.system(size: 15, weight: .heavy, design: .rounded))
-                    Text(ready ? chore.todo : backIn(chore, now: now))
+                    Text(chore.todo)
                         .font(.system(size: 12, weight: .bold, design: .rounded))
                         .foregroundStyle(Color(hex: "#8A6240"))
                 }
@@ -255,15 +308,13 @@ struct ActivitiesSheet: View {
                     CoinDot(size: 14)
                     Text("+\(chore.reward)").font(.system(size: 14, weight: .heavy, design: .rounded))
                 }
-                .opacity(ready ? 1 : 0.45)
             }
             .padding(.horizontal, 12).padding(.vertical, 10)
-            .background(RoundedRectangle(cornerRadius: 16).fill(Color(hex: ready ? "#FFF1E2" : "#F3EEE6")))
-            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(ready ? wood : Color(hex: "#D9CDBB"), lineWidth: 2))
+            .background(RoundedRectangle(cornerRadius: 18).fill(card).shadow(color: wood.opacity(0.22), radius: 0, y: 4))
+            .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(wood, lineWidth: 2.2))
         }
         .buttonStyle(.plain)
-        .disabled(!ready)
-        .accessibilityLabel(ready ? "\(chore.name), \(chore.reward) coins" : "\(chore.name), done. \(backIn(chore, now: now))")
+        .accessibilityLabel("\(chore.name), \(chore.reward) coins")
     }
 
     /// Assets.xcassets/Chores/chore_<game> (rendered from each game's prop drawing in the HTML version; the plant
@@ -275,11 +326,5 @@ struct ActivitiesSheet: View {
         } else {
             Text("!").font(.system(size: 20, weight: .black, design: .rounded))
         }
-    }
-
-    private func backIn(_ chore: Chore, now: Date) -> String {
-        guard let again = store.readyAgain(chore) else { return "" }
-        let mins = max(1, Int(again.timeIntervalSince(now) / 60))
-        return mins >= 60 ? "Done · back in \(mins / 60)h \(mins % 60)m" : "Done · back in \(mins)m"
     }
 }

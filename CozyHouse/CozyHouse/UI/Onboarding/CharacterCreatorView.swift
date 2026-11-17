@@ -46,6 +46,8 @@ struct CharacterCreatorView: View {
             nameRow.box(96, 44, 210, 46)
 
             Button {
+                Haptics.selection()
+                Sound.play("ui_dice")
                 let others = Characters.all.filter { $0.id != look.character }
                 if let next = others.randomElement() { look = .preset(next.id) }
             } label: { OBIcon(name: "dice", size: 38) }
@@ -169,7 +171,7 @@ struct CharacterCreatorView: View {
 
     private func tile(_ character: PlayerCharacter) -> some View {
         let on = look.character == character.id
-        return Button { look = .preset(character.id) } label: {
+        return Button { Haptics.selection(); Sound.play("ui_tab"); look = .preset(character.id) } label: {
             VStack(spacing: 4) {
                 if let image = NodeFactory.image(named: character.picture(.front)) {
                     Image(uiImage: image).resizable().scaledToFit()
@@ -193,6 +195,8 @@ struct CharacterCreatorView: View {
 
     private func finish() {
         guard saveName() else { return }
+        Haptics.success()
+        Sound.play("ui_confirm")
         onDone(look, name)
     }
 }

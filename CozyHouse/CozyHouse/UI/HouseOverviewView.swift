@@ -10,40 +10,88 @@ struct HouseOverviewView: View {
     @EnvironmentObject var store: HouseStore
     var onEnter: (Room) -> Void
     var onInvite: () -> Void
+    /// A space from the Shop being tried on your own deck (Shannon, 15 Nov): drawn there in place of what's there, with
+    /// ✕ (put it back) and ✓ (buy it and switch to it) above it.
+    var trial: (kind: Treehouse.Kind, roomID: String)? = nil
+    /// A room to bring into view (your deck while the tree's Decorate tray is open).
+    var focusRoomID: String? = nil
+    /// The room whose space was just bought: it hops and sparkles from `sparkleStart`.
+    var sparkleRoomID: String? = nil
+    var sparkleStart: Date? = nil
+    var onCancelTrial: () -> Void = {}
+    var onConfirmTrial: () -> Void = {}
+    /// Where the space being tried stands on screen (global points), for the coins that fly into it when it's bought.
+    var onTrialSpot: (CGRect) -> Void = { _ in }
 
-    private var tree: TreeCatalog.Tree { Treehouse.catalog.tree }
+    private var tree: TreeCatalog.Tree { Treehouse.homeTree }
 
     var body: some View {
         GeometryReader { geo in
-            let s = geo.size.width / CGFloat(tree.w)
+            // A tall tree fills the width and scrolls; a one-screen tree (the forest clearing) fills the height and
+            // is cropped evenly at the sides.
+            let oneScreen = CGFloat(tree.h / tree.w) < geo.size.height / max(geo.size.width, 1)
+            let s = oneScreen ? geo.size.height / CGFloat(tree.h) : geo.size.width / CGFloat(tree.w)
+            let width = CGFloat(tree.w) * s
             let height = CGFloat(tree.h) * s
+            ScrollViewReader { reader in
             ScrollView(showsIndicators: false) {
                     ZStack(alignment: .topLeading) {
                         treePicture
-                            .frame(width: geo.size.width, height: height)
+                            .frame(width: width, height: height)
                         ForEach(placedRooms) { entry in
                             marker(entry.room, spot: entry.spot, s: s)
                         }
+                        supports(s: s, front: false)            // starter decks and hanging arms (bare trees)
                         ForEach(placedRooms) { entry in
                             kindOutside(entry, s: s)
                         }
+                        supports(s: s, front: true)             // leaves over the joins
                         people(s: s)
                         ForEach(placedRooms) { entry in
                             tapArea(entry.room, spot: entry.spot, s: s)
                             plaque(entry.room)
                                 .fixedSize()
                                 .position(x: entry.spot.p[0] * s, y: entry.spot.p[1] * s)
-                                .onTapGesture { onEnter(entry.room) }
+                                .onTapGesture { Haptics.light(); Sound.play("sfx_door_open"); onEnter(entry.room) }
                         }
                         ForEach(emptySpots, id: \.self) { key in
                             if let spot = tree.spots[key] { emptySpot(spot, s: s) }
                         }
+                        ForEach(placedRooms) { entry in
+                            scrollMark(entry, s: s)
+                            if let trial, trial.roomID == entry.room.id {
+                                trialButtons(entry, kind: trial.kind, s: s)
+                                let f = outsideFrame(entry, kind: trial.kind, s: s)
+                                Color.clear
+                                    .frame(width: f.width, height: f.height)
+                                    .position(f.center)
+                                    .allowsHitTesting(false)
+                                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { onTrialSpot($0) }
+                            }
+                            if let start = sparkleStart, sparkleRoomID == entry.room.id {
+                                SparkleBurst(start: start, radius: 90 * s / 0.38)
+                                    .position(outsideFrame(entry, kind: Treehouse.kind(of: entry.room), s: s).center)
+                            }
+                        }
                     }
-                    .frame(width: geo.size.width, height: height, alignment: .topLeading)
+                    .frame(width: width, height: height, alignment: .topLeading)
+                    .frame(width: geo.size.width, height: height)         // centred: a wider tree overflows both sides
+                    .clipped()
+                    .animation(.easeOut(duration: 0.25), value: trial?.kind.id)
+                    .animation(.easeOut(duration: 0.3), value: placedRooms.map(\.room.space))   // switched in Decorate
             }
+            .scrollDisabled(oneScreen)
             .defaultScrollAnchor(.bottom)       // start at the bottom of the tree, like the demo
             // No bottom bar any more: the tree runs to the bottom of the screen (Shop and Decorate float on it).
             .contentMargins(.bottom, 0, for: .scrollContent)
+            .task(id: trial?.roomID ?? focusRoomID) {
+                // Bring your deck into view for a space being tried, or while Decorate is open on the tree.
+                guard let id = trial?.roomID ?? focusRoomID else { return }
+                try? await Task.sleep(nanoseconds: 80_000_000)
+                // The plaque a little below the middle: the deck above it stays clear of the Decorate tray.
+                withAnimation(.easeInOut(duration: 0.4)) { reader.scrollTo("spot-" + id, anchor: UnitPoint(x: 0.5, y: 0.62)) }
+            }
+            }
         }
         .ignoresSafeArea(edges: .top)
     }
@@ -51,7 +99,11 @@ struct HouseOverviewView: View {
     /// An invisible box over a room's tap area (laid out with padding, not offset, so its frame is really there):
     /// what the first-steps guide spotlights.
     private func marker(_ room: Room, spot: TreeCatalog.Spot, s: CGFloat) -> some View {
-        let r = rect(spot.r, s)
+        // The whole deck: its tap area plus the bottom of the deck down past its name plaque (Shannon, 16 Nov: the
+        // highlight stopped at "Your deck").
+        let tap = rect(spot.r, s)
+        let plaque = CGRect(x: CGFloat(spot.p[0]) * s - 80, y: CGFloat(spot.p[1]) * s - 20, width: 160, height: 44)
+        let r = tap.union(plaque)
         return Color.clear
             .frame(width: r.width, height: r.height)
             .spotlightTarget("room-" + room.id)
@@ -65,7 +117,9 @@ struct HouseOverviewView: View {
     /// here (and the reading nook), cut out of the full tree picture. See Treehouse.grownAreas.
     @ViewBuilder
     private var treePicture: some View {
-        if let decks = NodeFactory.image(named: Treehouse.decksTreePicture) {
+        if Treehouse.catalog.home != nil, let home = NodeFactory.image(named: tree.img) {
+            Image(uiImage: home).resizable()            // the forest clearing (empty player decks)
+        } else if let decks = NodeFactory.image(named: Treehouse.decksTreePicture) {
             Image(uiImage: decks).resizable()           // bare decks at the players' spots
         } else if let image = NodeFactory.image(named: tree.img) {
             if let empty = NodeFactory.image(named: Treehouse.emptyTreePicture) {
@@ -135,21 +189,166 @@ struct HouseOverviewView: View {
     /// (440 px wide at 765, 2068); the cottage and basket nook use their plaque point the same way.
     @ViewBuilder
     private func kindOutside(_ entry: PlacedRoom, s: CGFloat) -> some View {
-        if let kind = Treehouse.kind(of: entry.room), let image = NodeFactory.image(named: kind.outside) {
-            let scale = kind.id == "boat" ? 1.24 : 1.0          // the boat's rope frame is open: bigger, to hide the room behind
-            let width = CGFloat(440 * entry.spot.k * scale) * s
-            let height = width * image.size.height / max(image.size.width, 1)
-            let bottom = CGFloat(entry.spot.p[1] - 3 + (kind.id == "boat" ? 18 : 0)) * s
+        let kind = trial?.roomID == entry.room.id ? trial?.kind : Treehouse.kind(of: entry.room)
+        if let kind, let image = NodeFactory.image(named: kind.outside) {
+            let f = outsideFrame(entry, kind: kind, s: s)
             Image(uiImage: image).resizable()
-                .frame(width: width, height: height)
-                .position(x: CGFloat(entry.spot.p[0] - 8) * s, y: bottom - height / 2)
+                .frame(width: f.width, height: f.height)
+                .keyframeAnimator(initialValue: CGFloat(1),
+                                  trigger: sparkleRoomID == entry.room.id ? sparkleStart : nil) { view, k in
+                    view.scaleEffect(x: 2 - k, y: k, anchor: .bottom)          // a hop when it's just been bought
+                } keyframes: { _ in
+                    KeyframeTrack {
+                        CubicKeyframe(1.1, duration: 0.12)
+                        CubicKeyframe(0.95, duration: 0.1)
+                        SpringKeyframe(1, duration: 0.3, spring: .bouncy)
+                    }
+                }
+                .position(f.center)
                 .allowsHitTesting(false)
+                .id(kind.id)
+                .transition(.opacity.combined(with: .scale(scale: 0.92, anchor: .bottom)))
         }
+    }
+
+    /// Where a kind's outside stands on a room's deck. The peach pod's numbers are the demo's (440 px wide at 765,
+    /// 2068); the cottage and basket nook use their plaque point the same way.
+    private func outsideFrame(_ entry: PlacedRoom, kind: Treehouse.Kind?, s: CGFloat) -> (center: CGPoint, width: CGFloat, height: CGFloat) {
+        var f = baseFrame(entry.spot, picture: kind?.outside ?? (bareTree && entry.spot.t != nil ? Treehouse.starterDeckPicture : nil),
+                          boat: kind?.id == "boat", s: s)
+        if let kind, kind.support == .hanging, let h = hangLayout(entry.spot, frame: f) {
+            f.center.y += h.shift                // hangs from where the branch arm really ends
+        }
+        return f
+    }
+
+    /// A picture standing on a player spot: its bottom on the deck's floor line, `o` wide (or 440 x k).
+    private func baseFrame(_ spot: TreeCatalog.Spot, picture: String?, boat: Bool = false, s: CGFloat) -> (center: CGPoint, width: CGFloat, height: CGFloat) {
+        let scale = boat ? 1.24 : 1.0          // the boat's rope frame is open: bigger, to hide the room behind
+        let width = CGFloat((spot.o ?? 440 * spot.k) * scale) * s
+        let aspect: CGFloat = picture.flatMap { NodeFactory.image(named: $0) }.map { $0.size.height / max($0.size.width, 1) } ?? 1
+        let height = width * aspect
+        let bottom = CGFloat(spot.p[1] - 3 + (boat ? 18 : 0)) * s
+        return (CGPoint(x: CGFloat(spot.p[0] - 8) * s, y: bottom - height / 2), width, height)
+    }
+
+    // MARK: Supports (trees with bare branches)
+    //
+    // Shannon, 17 Nov (ChatGPT's "swappable supports"): the tree owns the branch, the player owns everything attached
+    // to it. Each player spot shows what its space needs: nothing bought yet → the plain starter deck; a deck or log
+    // space → its own picture (which includes its deck or log); a hanging space → a branch arm from the branch tip,
+    // with the space hanging from its end. A leaf cluster covers each join.
+
+    private var bareTree: Bool { tree.bare == true }
+
+    /// The player spots of this tree, with whoever lives there (nil: nobody yet).
+    private var playerSpots: [(key: String, spot: TreeCatalog.Spot, entry: PlacedRoom?)] {
+        Treehouse.catalog.rooms.filter { !$0.shared }.compactMap { info in
+            guard let spot = tree.spots[info.id], spot.t != nil else { return nil }
+            return (info.id, spot, placedRooms.first { $0.key == info.id })
+        }
+    }
+
+    private func shownKind(_ entry: PlacedRoom?) -> Treehouse.Kind? {
+        guard let entry else { return nil }
+        return trial?.roomID == entry.room.id ? trial?.kind : Treehouse.kind(of: entry.room)
+    }
+
+    /// The branch arm for a hanging space: it grows out of the trunk (`t`) and ends just above the space's rope, so
+    /// the space hangs at exactly the height its deck would stand. Mirrored when the space is left of the trunk.
+    private func hangLayout(_ spot: TreeCatalog.Spot, frame f: (center: CGPoint, width: CGFloat, height: CGFloat))
+        -> (arm: CGRect, mirrored: Bool, start: CGPoint, shift: CGFloat)? {
+        guard bareTree, let t = spot.t, let arm = NodeFactory.image(named: Treehouse.hangArmPicture) else { return nil }
+        let k = f.width / CGFloat(spot.o ?? 440 * spot.k)          // screen points per tree pixel
+        let trunk = CGFloat(t) * k
+        let rope = CGPoint(x: f.center.x, y: f.center.y - f.height / 2 + f.height * 0.01)
+        let a = Treehouse.hangArm
+        let mirrored = rope.x < trunk
+        let scale = abs(rope.x - trunk) / max(abs(a.hook.x - a.start.x) * arm.size.width, 1)
+        let w = arm.size.width * scale, h = arm.size.height * scale
+        let hookX = mirrored ? (1 - a.hook.x) * w : a.hook.x * w
+        let origin = CGPoint(x: rope.x - hookX, y: rope.y - a.hook.y * h)
+        let startX = mirrored ? (1 - a.start.x) * w : a.start.x * w
+        return (CGRect(origin: origin, size: CGSize(width: w, height: h)), mirrored,
+                CGPoint(x: origin.x + startX, y: origin.y + a.start.y * h), 0)
+    }
+
+    /// Behind the spaces: starter decks and hanging arms. In front (`front`): a leaf cluster over each arm's join.
+    @ViewBuilder
+    private func supports(s: CGFloat, front: Bool) -> some View {
+        if bareTree {
+            ForEach(playerSpots, id: \.key) { item in
+                let kind = shownKind(item.entry)
+                if kind == nil {
+                    if !front, let deck = NodeFactory.image(named: Treehouse.starterDeckPicture) {
+                        let f = baseFrame(item.spot, picture: Treehouse.starterDeckPicture, s: s)
+                        Image(uiImage: deck).resizable()
+                            .frame(width: f.width, height: f.height)
+                            .position(f.center)
+                            .allowsHitTesting(false)
+                            .transition(.opacity)
+                    }
+                } else if let kind, kind.support == .hanging, let arm = NodeFactory.image(named: Treehouse.hangArmPicture),
+                          let h = hangLayout(item.spot, frame: baseFrame(item.spot, picture: kind.outside, boat: kind.id == "boat", s: s)) {
+                    if front {
+                        if let leaves = NodeFactory.image(named: Treehouse.joinLeavesPicture) {
+                            let w = max(h.arm.height * 0.62, 26)
+                            Image(uiImage: leaves).resizable()
+                                .frame(width: w, height: w * leaves.size.height / max(leaves.size.width, 1))
+                                .position(h.start)
+                                .allowsHitTesting(false)
+                        }
+                    } else {
+                        Image(uiImage: arm).resizable()
+                            .frame(width: h.arm.width, height: h.arm.height)
+                            .scaleEffect(x: h.mirrored ? -1 : 1, y: 1)
+                            .position(x: h.arm.midX, y: h.arm.midY)
+                            .allowsHitTesting(false)
+                            .transition(.opacity)
+                    }
+                }
+            }
+        }
+    }
+
+    /// An invisible point at a room's spot, for scrolling it into view.
+    /// It sits at the room's name plaque. (A spacer above it, not padding: with the id on a padded view, scrolling
+    /// to it went to the top of the tree.)
+    private func scrollMark(_ entry: PlacedRoom, s: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Color.clear.frame(width: 1, height: max(CGFloat(entry.spot.p[1]) * s, 0))
+            Color.clear.frame(width: 1, height: 1)
+                .id("spot-" + entry.room.id)
+        }
+        .padding(.leading, CGFloat(entry.spot.p[0]) * s)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    /// ✕ and ✓ above a space being tried, the same pair and size as for furniture in a room.
+    private func trialButtons(_ entry: PlacedRoom, kind: Treehouse.Kind, s: CGFloat) -> some View {
+        let f = outsideFrame(entry, kind: kind, s: s)
+        let owned = store.owns(kind)
+        return HStack(spacing: 10) {
+            Button(action: onCancelTrial) {
+                ArtButtonImage(name: "ui_cancel", size: 50, fallback: "xmark", color: "#D9503A")
+            }
+            .buttonStyle(PressStyleButton())
+            .accessibilityLabel("Don't buy it")
+            Button(action: onConfirmTrial) {
+                ArtButtonImage(name: "ui_ok", size: 50, fallback: "checkmark", color: "#5E9E48")
+            }
+            .buttonStyle(PressStyleButton())
+            .accessibilityLabel(owned ? "Use the \(kind.name)" : "Buy the \(kind.name) for \(kind.price) coins")
+        }
+        .shadow(color: Color(hex: "#3B3D40").opacity(0.18), radius: 0, y: 2)
+        .position(x: f.center.x, y: max(f.center.y - f.height / 2 - 8, 40))
+        .transition(.opacity)
     }
 
     private func tapArea(_ room: Room, spot: TreeCatalog.Spot, s: CGFloat) -> some View {
         let r = rect(spot.r, s)
-        return Button { onEnter(room) } label: {
+        return Button { Haptics.light(); Sound.play("sfx_door_open"); onEnter(room) } label: {
             Color.white.opacity(0.001)
         }
         .buttonStyle(.plain)
@@ -204,8 +403,9 @@ struct HouseOverviewView: View {
         }
         return ForEach(Array(byKey.keys).sorted(), id: \.self) { key in
             if let spot = tree.spots[key] {
-                ForEach(Array((byKey[key] ?? []).prefix(spot.s.count).enumerated()), id: \.element) { pair in
-                    character(pair.element, at: spot.s[pair.offset], k: spot.k, s: s)
+                let points = standPoints(key: key, spot: spot, s: s)
+                ForEach(Array((byKey[key] ?? []).prefix(points.count).enumerated()), id: \.element) { pair in
+                    character(pair.element, at: points[pair.offset], k: spot.k, s: s)
                 }
             }
         }
@@ -230,6 +430,21 @@ struct HouseOverviewView: View {
                 .frame(width: width, height: height)
                 .position(x: point[0] * s, y: point[1] * s - height / 2)
                 .allowsHitTesting(false)
+        }
+    }
+
+    /// Where people stand at a spot, in tree pixels. On a bare tree's player spots: on whatever is there now (the
+    /// starter deck or the space's picture), at its door or just behind its front railing. Elsewhere: the spot's own
+    /// standing places from the catalog.
+    private func standPoints(key: String, spot: TreeCatalog.Spot, s: CGFloat) -> [[Double]] {
+        guard bareTree, spot.t != nil, s > 0 else { return spot.s }
+        let entry = placedRooms.first { $0.key == key }
+        let kind = shownKind(entry)
+        let f = entry.map { outsideFrame($0, kind: kind, s: s) }
+            ?? baseFrame(spot, picture: Treehouse.starterDeckPicture, s: s)
+        let picked = kind.map(\.stand) ?? Treehouse.starterDeckStand
+        return picked.map { p in
+            [Double((f.center.x - f.width / 2 + p.x * f.width) / s), Double((f.center.y - f.height / 2 + p.y * f.height) / s)]
         }
     }
 

@@ -58,16 +58,39 @@ enum GridLogic {
         let probe = PlacedItem(id: "", roomID: "", type: def.id, surface: surface, col: origin.col, row: origin.row,
                                rotation: 0, placedBy: "", lastEditor: "")
         let a = camera.anchor(of: probe)
-        let perMetre = Double(camera.unitsPerMetre(atZ: a.z))
+        let perMetre = Double(camera.unitsPerMetre(atX: a.x, z: a.z))
         let middle = Double(camera.point(x: a.x, y: 0, z: a.z).x)       // scene x, 0 = the screen's middle
-        return abs(middle) + Double(def.width) / 2 * perMetre <= visibleHalfWidth
+        // Terraces that slide sideways (off for now) only need a piece inside the picture (1194 wide, a little margin).
+        let limit = camera.isMultiFloor && Treehouse.terracesSlide
+            ? Double(camera.backgroundFrame.width) / 2 - 20 : visibleHalfWidth
+        return abs(middle) + Double(def.width) / 2 * perMetre <= limit
     }
 
     static func canPlace(_ def: ItemDefinition, at origin: GridPoint, on surface: Surface,
                          room: Room, items: [PlacedItem], ignoring ignoredID: String? = nil) -> Bool {
         guard surface == self.surface(for: def) else { return false }
         guard fits(def.footprint, at: origin, in: grid(of: surface, in: room)) else { return false }
+        let spots = self.spots(in: room)
+        if surface == .floor, !spots.isEmpty {
+            if usesSpots(def) {
+                // A group set (the terraces): in the middle of a spot it fits, and nothing else in that spot.
+                guard let spot = spots.first(where: { $0.fits(def.footprint) && $0.origin(for: def.footprint) == origin }),
+                      !isTaken(spot, items: items, ignoring: ignoredID) else { return false }
+            } else {
+                // A little thing: anywhere free, but never in a spot (they're kept for the sets).
+                let squares = cells(at: origin, size: def.footprint)
+                guard !spots.contains(where: { s in squares.contains { s.contains($0) } }) else { return false }
+            }
+        }
         guard onScreen(def, at: origin, on: surface, room: room) else { return false }
+        if surface == .floor, let floors = Treehouse.view(for: room).floors {
+            // Terraces: all of it on one terrace, and only on real floor (rugs too: no rugs over the steps).
+            let squares = cells(at: origin, size: def.footprint)
+            guard let f = floors.first(where: { $0.contains(col: origin.col, row: origin.row) }),
+                  squares.allSatisfy({ f.contains(col: $0.col, row: $0.row) }) else { return false }
+            let blocked = Treehouse.blockedCells(for: room)
+            guard squares.allSatisfy({ !blocked.contains($0) }) else { return false }
+        }
         if def.layer == .rug { return true }
         var taken = occupied(by: items, surface: surface, layer: def.layer, ignoring: ignoredID)
         if surface == .floor { taken.formUnion(Treehouse.blockedCells(for: room)) }
@@ -76,13 +99,29 @@ enum GridLogic {
 
     /// Free spot for a new piece: its preferred spot if the catalog gives one (railing pieces on the railing), else the
     /// middle of the floor or the upper middle of the wall; failing that, the nearest free square to it.
-    static func freeSpot(for def: ItemDefinition, room: Room, items: [PlacedItem]) -> (GridPoint, Surface)? {
+    /// Rooms with spots (the terraces): the spot you tapped if given and the piece fits there, else the first free spot
+    /// it fits, in the catalog's order (the front terrace first).
+    static func freeSpot(for def: ItemDefinition, room: Room, items: [PlacedItem],
+                         preferring spot: Int? = nil) -> (GridPoint, Surface)? {
         let surface = surface(for: def)
+        let spots = self.spots(in: room)
+        if surface == .floor, !spots.isEmpty, usesSpots(def) {
+            var order = Array(spots.indices)
+            if let spot, let i = order.firstIndex(of: spot) { order.insert(order.remove(at: i), at: 0) }
+            return order.lazy.map { spots[$0].origin(for: def.footprint) }
+                .first { canPlace(def, at: $0, on: surface, room: room, items: items) }
+                .map { ($0, surface) }
+        }
         let grid = grid(of: surface, in: room)
         let size = def.footprint
         guard grid.rows - size.rows >= 0 && grid.cols - size.cols >= 0 else { return nil }
         var centerC = Double(grid.cols - size.cols) / 2
         var centerR = Double(grid.rows - size.rows) * (surface == .back ? 0.45 : 0.5)
+        if surface == .floor, let front = Treehouse.view(for: room).floors?.first {
+            // Terraces: start in the middle of the first (biggest, front) terrace.
+            centerC = Double(front.c0) + Double(front.cols - size.cols) / 2
+            centerR = Double(front.r0) + Double(front.rows - size.rows) * 0.45
+        }
         var colWeight = 1.0
         if let spot = def.preferredSpot {
             centerC = Double(min(max(spot.col, 0), grid.cols - size.cols))
@@ -106,6 +145,15 @@ enum GridLogic {
     /// The free spot closest to where a piece is now (for pieces that have to move: off screen, or behind a railing).
     static func nearestSpot(for item: PlacedItem, room: Room, items: [PlacedItem]) -> GridPoint? {
         let def = item.definition
+        let spots = self.spots(in: room)
+        if item.surface == .floor, !spots.isEmpty, usesSpots(def) {
+            func distance(_ s: TreeCatalog.View.Spot) -> Int {
+                abs(s.c + s.cols / 2 - item.col) * 2 + abs(s.r + s.rows / 2 - item.row)
+            }
+            return spots.sorted { distance($0) < distance($1) }
+                .map { $0.origin(for: def.footprint) }
+                .first { canPlace(def, at: $0, on: item.surface, room: room, items: items, ignoring: item.id) }
+        }
         let grid = grid(of: item.surface, in: room)
         guard grid.rows >= def.footprint.rows, grid.cols >= def.footprint.cols else { return nil }
         var candidates: [GridPoint] = []
@@ -118,6 +166,24 @@ enum GridLogic {
             return a < b
         }
         return candidates.first { canPlace(def, at: $0, on: item.surface, room: room, items: items, ignoring: item.id) }
+    }
+
+    // MARK: Spots (the terraces)
+
+    /// Does this piece stand only in spots (where the room has them)? The group sets do; little things don't.
+    static func usesSpots(_ def: ItemDefinition) -> Bool { Treehouse.groupSetIDs.contains(def.id) }
+
+    /// The room's spots for group sets (none: anywhere on the floor, as in every other room).
+    static func spots(in room: Room) -> [TreeCatalog.View.Spot] { Treehouse.view(for: room).spots ?? [] }
+
+    /// Could this piece stand in this spot if it were free? (Its size, real floor, inside the picture.)
+    static func spotTakes(_ def: ItemDefinition, _ spot: TreeCatalog.View.Spot, room: Room) -> Bool {
+        spot.fits(def.footprint) && canPlace(def, at: spot.origin(for: def.footprint), on: .floor, room: room, items: [])
+    }
+
+    /// Is a floor piece standing in this spot (other than `ignoredID`)?
+    static func isTaken(_ spot: TreeCatalog.View.Spot, items: [PlacedItem], ignoring ignoredID: String? = nil) -> Bool {
+        items.contains { $0.id != ignoredID && $0.surface == .floor && spot.contains(GridPoint(col: $0.col, row: $0.row)) }
     }
 
     /// Clamp an origin so an item of `size` stays inside the grid (used while dragging).

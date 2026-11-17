@@ -24,10 +24,12 @@ extension View {
 struct SpotlightHole: Shape {
     var hole: CGRect
     var radius: CGFloat = 18
+    var extra: [CGRect] = []        // more holes (for taps only: see SpotlightOverlay.passThrough)
 
     func path(in rect: CGRect) -> Path {
         var path = Path(rect.insetBy(dx: -400, dy: -400))
         path.addRoundedRect(in: hole, cornerSize: CGSize(width: radius, height: radius))
+        for r in extra { path.addRoundedRect(in: r, cornerSize: CGSize(width: radius, height: radius)) }
         return path
     }
 }
@@ -36,6 +38,8 @@ struct SpotlightHole: Shape {
 /// hole when the hole is in the top half of the screen, above it otherwise.
 struct SpotlightOverlay<Card: View>: View {
     let hole: CGRect
+    /// Stay tappable though dimmed (the back button: Shannon, 16 Nov, couldn't go back during the guide).
+    var passThrough: [CGRect] = []
     @ViewBuilder var card: Card
 
     @State private var pulse = false
@@ -47,7 +51,7 @@ struct SpotlightOverlay<Card: View>: View {
             ZStack(alignment: .topLeading) {
                 SpotlightHole(hole: r)
                     .fill(Color(hex: "#1E140C").opacity(0.6), style: FillStyle(eoFill: true))
-                    .contentShape(SpotlightHole(hole: r), eoFill: true)
+                    .contentShape(SpotlightHole(hole: r, extra: passThrough), eoFill: true)
                     .onTapGesture { }                       // swallow taps outside the hole
                     .accessibilityHidden(true)
 
@@ -59,14 +63,17 @@ struct SpotlightOverlay<Card: View>: View {
                     .position(x: r.midX, y: r.midY)
                     .allowsHitTesting(false)
 
+                // The card sits on the side of the screen its target is on (it's only as wide as its words).
+                let side: Alignment = r.midX > geo.size.width * 0.62 ? .trailing
+                    : (r.midX < geo.size.width * 0.38 ? .leading : .center)
                 VStack(spacing: 0) {
                     if below {
                         Color.clear.frame(height: r.maxY + 14)
-                        card
+                        card.frame(maxWidth: .infinity, alignment: side)
                         Spacer(minLength: 0)
                     } else {
                         Spacer(minLength: 0)
-                        card
+                        card.frame(maxWidth: .infinity, alignment: side)
                         Color.clear.frame(height: max(geo.size.height - r.minY + 14, 0))
                     }
                 }

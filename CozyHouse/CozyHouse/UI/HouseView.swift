@@ -23,9 +23,34 @@ struct HouseView: View {
     @State private var shopAisle: String? = nil           // where the Shop drawer was (aisle, piece): it reopens there
     @State private var shopScroll: String? = nil
     @State private var tryingFromShop = false             // ✕ on a piece being tried opens the Shop again
+    @State private var tryOnSpot: Int?                     // terraces: the empty spot tapped to open the Shop
+    // The Shop drawer can be pulled down to look at the room and pulled back up (Shannon, 16 Nov).
+    @State private var shopHeight: CGFloat = 260          // the drawer's full height, measured
+    @State private var shopCollapsed = false              // pulled down: only its top bar shows
+    @State private var shopDrag: CGFloat = 0              // how far the finger has it pulled right now
     @State private var toast: String?          // the message on screen for a moment (see statusText)
     @State private var playing: Chore?          // the mini-game on screen
     @ObservedObject private var miniGames = MiniGames.shared
+    @State private var spaceTrial: Treehouse.Kind?        // a space from the Shop, shown on your deck on the tree
+    @State private var spaceSparkle: Date?                  // when the space you just got started sparkling
+    @State private var coinFlight: CoinFlight?               // chore coins flying into the coin pill
+    @State private var coinsShown: Int?                       // what the pill shows while they land (nil: your coins)
+    @State private var coinLanded = 0                         // bumps the pill as each coin lands
+    @State private var coinPillFrame: CGRect = .zero
+    @State private var arrivedHome = false                   // a new player was taken into their own room
+    @State private var showBeginHint = false                  // "Tap anywhere to begin" (the guide's step 0)
+    @State private var guidePaused = false                    // the guide card waits while a purchase plays out
+    @State private var roomOrigin: CGPoint = .zero            // the room view's top left on screen (global points)
+    @State private var spaceTrialSpot: CGRect?                // the space being tried on the tree (global points)
+
+    /// Coins from a finished chore, on their way to the pill.
+    private struct CoinFlight: Identifiable {
+        let id = UUID()
+        let from: CGPoint                                    // screen points
+        var spendTo: CGPoint? = nil                          // set: coins leave the pill for this point (a purchase)
+        let count: Int
+        let start: Date
+    }
 
     enum Tab: String, Identifiable {
         case store = "Store", tree = "Tree", activities = "Activities"
@@ -52,10 +77,21 @@ struct HouseView: View {
             ZStack {
                 if let room = store.currentRoom {
                     sceneView(room)
+                        .offset(y: -roomLift)        // the room moves up while the Shop is open, so the floor shows
                         .transition(.scale(scale: 0.92).combined(with: .opacity))
                 } else {
-                    HouseOverviewView(onEnter: { room in store.enterRoom(room.id) },
-                                      onInvite: { showInvite = true })
+                    HouseOverviewView(onEnter: { room in
+                                          decorating = false          // the tree's Decorate (spaces) closes on the way in
+                                          store.enterRoom(room.id)
+                                      },
+                                      onInvite: { showInvite = true },
+                                      trial: spaceTrial.flatMap { kind in myRoom.map { (kind, $0.id) } },
+                                      focusRoomID: decorating ? myRoom?.id : nil,
+                                      sparkleRoomID: spaceSparkle == nil ? nil : myRoom?.id,
+                                      sparkleStart: spaceSparkle,
+                                      onCancelTrial: cancelSpaceTrial,
+                                      onConfirmTrial: confirmSpaceTrial,
+                                      onTrialSpot: { spaceTrialSpot = $0 })
                         .transition(.opacity)
                 }
             }
@@ -68,6 +104,39 @@ struct HouseView: View {
 
             // The first-steps guide for new players when nothing is spotlit: above the tabs on the tree, under the
             // name sign in a room. (With a spotlight, the card comes with the overlay below.)
+            // The guide's first moment (Shannon, 16 Nov): a new player is in their furnished room with nothing in the
+            // way; one tap anywhere starts the steps.
+            if guideWaitingForTap {
+                Color.white.opacity(0.001)
+                    .ignoresSafeArea()
+                    .onTapGesture {
+                        Haptics.light()
+                        Sound.play("ui_coach")
+                        store.setCoachStep(1)
+                    }
+                    .overlay(alignment: .bottomLeading) {
+                        if showBeginHint {
+                            HStack(spacing: 7) {
+                                Image(systemName: "hand.tap.fill").font(.system(size: 15, weight: .bold))
+                                Text("Tap anywhere to begin").font(.system(size: 15, weight: .heavy, design: .rounded))
+                            }
+                            .foregroundStyle(Color(hex: "#4A2F1C"))
+                            .padding(.horizontal, 14).frame(height: 40)
+                            .background(Capsule().fill(Color(hex: "#FFF8EC")).shadow(color: wood.opacity(0.25), radius: 0, y: 3))
+                            .overlay(Capsule().strokeBorder(wood, lineWidth: 2.2))
+                            .padding(.leading, 16).padding(.bottom, 24)
+                            .transition(.opacity.combined(with: .move(edge: .bottom)))
+                            .allowsHitTesting(false)
+                        }
+                    }
+                    .task {
+                        // give the room a moment to be seen first
+                        try? await Task.sleep(nanoseconds: 1_400_000_000)
+                        withAnimation(.easeOut(duration: 0.4)) { showBeginHint = true }
+                    }
+                    .zIndex(9)
+            }
+
             if let coach, coach.target == nil {
                 coachCard(coach)
                     .padding(.horizontal, 12)
@@ -78,22 +147,46 @@ struct HouseView: View {
             }
 
             if showStore {
-                // The Shop: a short drawer, so the room stays in view. Tapping the room closes it.
+                // Tapping the room closes the Shop (it slides back down).
                 Color.white.opacity(0.001)
                     .ignoresSafeArea()
-                    .onTapGesture { showStore = false }
-                VStack {
-                    Spacer()
-                    StoreView(onClose: { showStore = false }, onTryOn: { def in tryOn(def) },
+                    .onTapGesture { closeShop() }
+            }
+            // The Shop: a short drawer, so the room stays in view (and the room moves up above it). Only the drawer
+            // slides in and out, so it glides by its own height instead of a whole screen's (Shannon, 16 Nov: tapping
+            // outside made it vanish). Drag it down to see the room; drag or tap its top bar to bring it back.
+            VStack(spacing: 0) {
+                Spacer(minLength: 0)
+                if showStore {
+                    StoreView(onClose: { closeShop(sound: false) }, onTryOn: { def in tryOn(def) },
+                              onTrySpace: { kind in trySpace(kind) },
+                              terraces: store.currentRoom.map(Treehouse.isTerraces) ?? false,
                               aisle: $shopAisle, scrolledTo: $shopScroll)
                         .environmentObject(store)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { shopHeight = $0 }
+                        .overlay(alignment: .top) {
+                            if shopCollapsed {
+                                // Pulled down: tap the top bar to bring the drawer back (the ✕ stays tappable).
+                                Color.white.opacity(0.001)
+                                    .frame(height: Self.shopPeek)
+                                    .padding(.trailing, 64)
+                                    .onTapGesture { setShopCollapsed(false) }
+                            }
+                        }
+                        .offset(y: shopOffset)
+                        .simultaneousGesture(shopDragGesture)
+                        .transition(.move(edge: .bottom))
                 }
-                .transition(.move(edge: .bottom))
             }
 
             // The Decorate tray (not while a piece from the Shop is being tried: then it's just the piece, ✕ and ✓).
             if let room = store.currentRoom, decorating, store.canEdit(room), store.tryOn == nil {
                 decorateSheet(room)
+                    .transition(.move(edge: .bottom))
+            } else if store.currentRoom == nil, decorating, let mine = myRoom, spaceTrial == nil {
+                // On the tree, Decorate only switches the space on your own deck (Shannon, 17 Nov): furniture stays
+                // locked until you go in.
+                decorateSheet(mine, onTree: true)
                     .transition(.move(edge: .bottom))
             }
 
@@ -104,12 +197,32 @@ struct HouseView: View {
                 .allowsHitTesting(miniGames.showing)
                 .accessibilityHidden(!miniGames.showing)
                 .zIndex(10)
+
+            // Chore coins flying from the done card into the coin pill; or, after buying, coins leaving the pill for
+            // what was bought.
+            if let flight = coinFlight {
+                GeometryReader { geo in
+                    let origin = geo.frame(in: .global).origin
+                    let pill = CGPoint(x: coinPillFrame.minX + 22 - origin.x, y: coinPillFrame.midY - origin.y)
+                    if let to = flight.spendTo {
+                        SpendingCoins(from: pill, to: CGPoint(x: to.x - origin.x, y: to.y - origin.y),
+                                      count: flight.count, start: flight.start)
+                    } else {
+                        FlyingCoins(from: CGPoint(x: flight.from.x - origin.x, y: flight.from.y - origin.y),
+                                    to: pill, count: flight.count, start: flight.start)
+                    }
+                }
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+                .zIndex(11)
+            }
         }
         .overlayPreferenceValue(SpotlightKey.self) { anchors in
             if let coach, let target = coach.target {
                 GeometryReader { proxy in
                     if let anchor = anchors[target] {
-                        SpotlightOverlay(hole: proxy[anchor]) { coachCard(coach) }
+                        let back = target == "back" ? [] : anchors["back"].map { [proxy[$0]] } ?? []
+                        SpotlightOverlay(hole: proxy[anchor], passThrough: back) { coachCard(coach) }
                     } else {
                         // The thing to spotlight isn't on screen yet: just the card.
                         coachCard(coach)
@@ -121,12 +234,13 @@ struct HouseView: View {
                 .transition(.opacity)
             }
         }
-        .animation(.easeOut(duration: 0.25), value: showStore)
+        .animation(.spring(response: 0.36, dampingFraction: 0.9), value: showStore)
         .animation(.easeOut(duration: 0.25), value: decorating)
         .animation(.easeOut(duration: 0.25), value: store.coachStep)
         .animation(.easeOut(duration: 0.2), value: coach?.target)
         .animation(.easeOut(duration: 0.25), value: playing?.id)
         .background(Color(hex: "#F5EFE3").ignoresSafeArea())
+        .onChange(of: musicTrack, initial: true) { _, track in Sound.music(track) }
         .sheet(isPresented: $showSettings) {
             HouseSettingsView().environmentObject(store)
         }
@@ -155,6 +269,8 @@ struct HouseView: View {
                                    description: Text("Coming soon."))
                 .presentationDetents([.medium])
         }
+        .onAppear { arriveHome() }
+        .onChange(of: store.rooms.count) { _, _ in arriveHome() }      // the room may still be on its way
         .onAppear {
             holder.scene.onSelect = { id in selectedID = id }
             holder.scene.onMove = { item, origin, surface in
@@ -165,6 +281,22 @@ struct HouseView: View {
                 }
             }
             holder.scene.onSelectionAnchor = { point in selectionAnchor = point }
+            // Terraces: an empty spot's + opens the Shop's group sets; the one you pick goes in that spot.
+            holder.scene.onEmptySpot = { spot in
+                tryOnSpot = spot
+                decorating = false
+                selectedID = nil
+                selectionAnchor = nil
+                shopAisle = Treehouse.groupSetsAisle
+                shopScroll = nil
+                Sound.play("ui_sheet_up")
+                showStore = true
+            }
+        }
+        .onChange(of: showStore) { _, open in
+            if !open { tryOnSpot = nil }
+            shopCollapsed = false              // it always opens all the way
+            shopDrag = 0
         }
         .onChange(of: decorating) { _, on in
             store.setDecorating(on)
@@ -173,9 +305,20 @@ struct HouseView: View {
         .onChange(of: store.status) { _, message in showToast(message) }
         .animation(.easeOut(duration: 0.25), value: toast)
         .onChange(of: store.purchases) { _, _ in
-            if store.coachStep == 1 { store.setCoachStep(2) }       // guide step 2: bought something
+            // Guide step 1 done: bought something (a bed, most likely). No reward (Shannon, 16 Nov: after buying, the
+            // coins should go down, not up). Nothing is dimmed while the coins leave the pill and the piece hops;
+            // then step 2, clearing the "Bought the …" message, which would sit under step 2's card.
+            guard store.coachStep == 1 else { return }
+            store.setCoachStep(2)
+            guidePaused = true
+            let bought = store.status
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) {
+                if toast == bought { toast = nil }
+                guidePaused = false
+            }
         }
-        .onChange(of: store.currentRoomID) { _, _ in
+        .onChange(of: store.currentRoomID) { _, id in
+            if id != nil, spaceTrial != nil { spaceTrial = nil }     // went into a room: the space wasn't bought
             // A piece being tried on stays selected when the Store took you into your room for it
             // (the scene has already worked out where its X and check go).
             if selectedID != HouseStore.tryOnID || store.tryOn == nil {
@@ -200,54 +343,53 @@ struct HouseView: View {
 
     private var myRoom: Room? { store.rooms.first { $0.id == GameConfig.bedroomID(for: store.uid) } }
     private var inMyRoom: Bool { store.currentRoomID != nil && store.currentRoomID == myRoom?.id }
-    private static let bigDeckID = GameConfig.livingRoomID
 
+    /// The guide's step 0: waiting for the player's first tap (nothing dimmed, the room in full view).
+    private var guideWaitingForTap: Bool {
+        store.coachStep == 0 && !showStore && !showInvite && !showSettings && !showHouses && !showActivities
+            && playing == nil && spaceTrial == nil
+    }
+
+    /// A new player (the guide at its start) goes straight into their own room, already furnished, rather than
+    /// the tree (Shannon, 16 Nov: it feels more personal). Once per visit to the game screen.
+    private func arriveHome() {
+        guard !arrivedHome, store.coachStep == 0, store.currentRoomID == nil, let room = myRoom else { return }
+        arrivedHome = true
+        store.enterRoom(room.id)
+    }
+
+    /// The card's position in the three steps (0-2); `store.coachStep` is 1-3 once the guide has started.
     private var coach: Coach? {
-        guard let step = store.coachStep, !showStore, !showInvite, !showSettings, !showHouses, !showActivities,
-              playing == nil else { return nil }
+        guard let step = store.coachStep, step >= 1, !showStore, !showInvite, !showSettings, !showHouses, !showActivities,
+              playing == nil, spaceTrial == nil, spaceSparkle == nil, !guidePaused, coinFlight == nil else { return nil }
         let label = myRoom.map { Treehouse.label(for: $0) } ?? "room"
         switch step {
-        case 0:
-            let title = "Make it yours"
-            guard let room = store.currentRoom else {
-                return Coach(step: 0, title: "This is your \(label)!", detail: "Tap it to go inside.",
-                             target: myRoom.map { "room-" + $0.id })
-            }
-            if room.id != myRoom?.id {
-                return Coach(step: 0, title: title, detail: "Go back to the tree to find your \(label).", target: "back")
-            }
-            if !decorating {
-                return Coach(step: 0, title: title, detail: "Your deck comes with a few things to start. Tap Decorate to move them around.", target: "decorate")
-            }
-            if selectedID == nil {
-                return Coach(step: 0, title: title, detail: "Tap any piece in your room, like the bed or a cushion.")
-            }
-            return Coach(step: 0, title: title, detail: "Drag it somewhere new, then tap the green check.")
         case 1:
+            let title = "Make it yours"
             if let tryOn = store.tryOn {
-                return Coach(step: 1, title: "Like it?",
-                             detail: "Drag it around, then tap the green check to buy it for \(tryOn.definition.price) coins, or the red X to put it back.")
+                return Coach(step: 0, title: "Like it?",
+                             detail: "Drag it where you like, then tap the green check to buy it for \(tryOn.definition.price) coins, or the red X to put it back.")
             }
             if decorating {
-                return Coach(step: 1, title: "Pick something new at the Shop", detail: "Tap the green check to finish decorating first.")
+                return Coach(step: 0, title: title, detail: "Tap the green check to finish decorating first.")
             }
-            return Coach(step: 1, title: "Pick something new at the Shop",
-                         detail: "Here's the Shop. Tap a piece you like and it pops into your room to try.", target: "storeTab")
+            return Coach(step: 0, title: title,
+                         detail: "Your \(label) has no bed yet. Find one you like at the Shop.", target: "storeTab")
         case 2:
             let title = "Shared spaces are for everyone"
             if store.currentRoom != nil {
                 if decorating {
-                    return Coach(step: 2, title: title, detail: "Tap the green check to finish decorating first.")
+                    return Coach(step: 1, title: title, detail: "Tap the green check to finish decorating first.")
                 }
-                return Coach(step: 2, title: title,
+                return Coach(step: 1, title: title,
                              detail: "Your friends' rooms are theirs to decorate, but some spaces belong to everyone. Head back to the tree.",
                              target: "back")
             }
-            return Coach(step: 2, title: title,
+            return Coach(step: 1, title: title,
                          detail: "Anyone in your treehouse can decorate the big deck. Tap it to go in.",
-                         target: "room-" + Self.bigDeckID)
+                         target: "room-" + store.bigDeckRoomID)
         default:
-            return Coach(step: 3, title: "You can decorate here too!",
+            return Coach(step: 2, title: "You can decorate here too!",
                          detail: "The big deck, the café and the reading nook are shared. A friend's room has a lock until they let you in.",
                          button: "Got it")
         }
@@ -255,6 +397,7 @@ struct HouseView: View {
 
     private func coachCard(_ coach: Coach) -> some View {
         CoachCard(step: coach.step, title: coach.title, detail: coach.detail, button: coach.button) {
+            Sound.play("ui_save")
             store.setCoachStep(4)       // "Got it" closes the guide for good
         }
     }
@@ -279,13 +422,114 @@ struct HouseView: View {
     }
 
     private func startGame(_ chore: Chore) {
+        Sound.play("ui_sheet_up")
         playing = chore
         miniGames.play(chore,
-                       onDone: {
+                       onDone: { coin in
+                           Haptics.success()
+                           Sound.play("jg_win")
+                           let before = store.wallet.coins
                            store.completeChore(chore)
                            playing = nil
+                           flyCoins(from: coin, earned: store.wallet.coins - before, startingAt: before)
                        },
-                       onClose: { playing = nil })
+                       onClose: { Sound.play("ui_sheet_down"); playing = nil })
+    }
+
+    /// Chore coins: they pop out of the done card and fly into the pill one by one, and the pill counts up as each
+    /// lands (Shannon, 15 Nov: finishing a chore should feel satisfying, not just "OK").
+    private func flyCoins(from point: CGPoint?, earned: Int, startingAt before: Int) {
+        guard earned > 0 else { return }
+        let count = min(max(earned / 2, 5), 10)
+        let from = point ?? CGPoint(x: coinPillFrame.midX - 120, y: 420)
+        let flight = CoinFlight(from: from, count: count, start: Date())
+        coinsShown = before
+        coinFlight = flight
+        for i in 0..<count {
+            DispatchQueue.main.asyncAfter(deadline: .now() + FlyingCoins.landing(i)) {
+                guard coinFlight?.id == flight.id else { return }
+                coinsShown = before + earned * (i + 1) / count
+                coinLanded += 1
+                Haptics.selection()
+                Sound.play("deco_tick")                 // a soft tick as each coin lands
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + FlyingCoins.end(count: count) + 0.45) {
+            guard coinFlight?.id == flight.id else { return }
+            coinFlight = nil
+            coinsShown = nil
+        }
+    }
+
+    /// Buying: coins leave the pill one by one and drop into what was bought (`point`, global screen points), and the
+    /// pill counts down as each one leaves (Shannon, 16 Nov: buying should show your coins going down).
+    private func spendCoins(to point: CGPoint, spent: Int, startingAt before: Int) {
+        guard spent > 0 else { return }
+        let count = min(max(spent / 40, 5), 10)
+        let flight = CoinFlight(from: .zero, spendTo: point, count: count, start: Date())
+        coinsShown = before
+        coinFlight = flight
+        for i in 0..<count {
+            DispatchQueue.main.asyncAfter(deadline: .now() + SpendingCoins.leaving(i) + 0.04) {
+                guard coinFlight?.id == flight.id else { return }
+                coinsShown = before - spent * (i + 1) / count
+                coinLanded += 1                     // the pill gives a little bump as each coin leaves
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + SpendingCoins.end(count: count) + 0.2) {
+            guard coinFlight?.id == flight.id else { return }
+            coinFlight = nil
+            coinsShown = nil
+        }
+    }
+
+    // MARK: - Trying a space on the tree
+
+    /// Tapped a space in the Shop (Shannon, 15 Nov): back to the tree, where it stands on your deck in place of what's
+    /// there, with ✕ and ✓ above it, like furniture in a room.
+    private func trySpace(_ kind: Treehouse.Kind) {
+        guard myRoom != nil else { return }
+        showStore = false
+        decorating = false
+        selectedID = nil
+        selectionAnchor = nil
+        if store.currentRoomID != nil { store.enterRoom(nil) }
+        spaceTrial = kind
+    }
+
+    /// ✕: put your deck back as it was and open the Shop again where you were.
+    private func cancelSpaceTrial() {
+        Sound.play("ui_sheet_up")
+        spaceTrial = nil
+        showStore = true
+    }
+
+    /// ✓: buy it if it isn't yours yet, and switch your room to it. It sparkles.
+    private func confirmSpaceTrial() {
+        guard let kind = spaceTrial, let room = myRoom else { return }
+        if !store.owns(kind) {
+            let before = store.wallet.coins
+            guard store.buy(kind) else {                      // not enough coins: it says so, and the trial stays
+                Haptics.warning()
+                Sound.play("ui_warn")
+                return
+            }
+            Haptics.success()
+            Sound.play("jg_buy")
+            if let spot = spaceTrialSpot {
+                spendCoins(to: CGPoint(x: spot.midX, y: spot.midY), spent: before - store.wallet.coins, startingAt: before)
+            }
+        } else {
+            Haptics.success()
+            Sound.play("deco_space")
+        }
+        if room.space != kind.id { store.setSpace(kind, for: room) }
+        spaceTrial = nil
+        let start = Date()
+        spaceSparkle = start
+        DispatchQueue.main.asyncAfter(deadline: .now() + SparkleBurst.duration + 0.1) {
+            if spaceSparkle == start { spaceSparkle = nil }
+        }
     }
 
     /// The green check: done with this piece (buying it first if it's being tried on), and done decorating.
@@ -295,13 +539,6 @@ struct HouseView: View {
         selectionAnchor = nil
         if store.tryOn != nil { store.cancelTryOn() }
         decorating = false
-        // Guide step 1 is done once your own room has something in it.
-        if store.coachStep == 0, inMyRoom, let room = myRoom,
-           store.items(in: room.id).contains(where: { $0.id != HouseStore.tryOnID }) {
-            store.setCoachStep(1)
-            store.reward(coins: 20)
-            store.status = "Your room is taking shape! +20 coins"
-        }
     }
 
     /// Tapped furniture in the Store: try it in the room you're in (or your own room, if you can't decorate this
@@ -314,14 +551,76 @@ struct HouseView: View {
         }()
         guard let room else { return }
         if store.currentRoomID != room.id { store.enterRoom(room.id) }
-        if store.startTryOn(def, in: room) {
+        let spot = tryOnSpot
+        tryOnSpot = nil
+        if store.startTryOn(def, in: room, spot: spot) {
             decorating = true
             selectedID = HouseStore.tryOnID
             tryingFromShop = true
         }
     }
 
+    // MARK: - Shop drawer
+
+    /// How much of the drawer stays up when it's pulled down: the handle and the "Shop" bar.
+    private static let shopPeek: CGFloat = 62
+
+    /// How far down the drawer sits: 0 = all the way up; pulled down, only `shopPeek` shows.
+    private var shopOffset: CGFloat {
+        let base = shopCollapsed ? max(shopHeight - Self.shopPeek, 0) : 0
+        return min(max(base + shopDrag, 0), shopHeight + 40)
+    }
+
+    /// The room moves up by about as much of the drawer as is showing, so its floor stays above the drawer (the bottom
+    /// ~70 pt of a room picture is railings and steps, which can go under it).
+    private var roomLift: CGFloat {
+        guard showStore, store.currentRoom != nil else { return 0 }
+        return max(shopHeight - shopOffset - 70, 0)
+    }
+
+    /// Up and down on the drawer pulls it; sideways drags are left to its rows of aisles and pieces.
+    private var shopDragGesture: some Gesture {
+        DragGesture(minimumDistance: 8)
+            .onChanged { v in
+                guard abs(v.translation.height) > abs(v.translation.width) else { return }
+                shopDrag = v.translation.height
+            }
+            .onEnded { v in
+                guard shopDrag != 0 else { return }
+                let landing = (shopCollapsed ? max(shopHeight - Self.shopPeek, 0) : 0) + v.predictedEndTranslation.height
+                if shopCollapsed && v.predictedEndTranslation.height > 90 {
+                    closeShop()                                   // pulled down again from the peek: put it away
+                } else {
+                    setShopCollapsed(landing > (shopHeight - Self.shopPeek) / 2)
+                }
+            }
+    }
+
+    private func setShopCollapsed(_ collapsed: Bool) {
+        if collapsed != shopCollapsed { Haptics.selection() }
+        withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) {
+            shopCollapsed = collapsed
+            shopDrag = 0
+        }
+    }
+
+    /// ✕ or a tap on the room: the drawer slides back down.
+    private func closeShop(sound: Bool = true) {      // (the drawer's own ✕ plays the sound itself)
+        if sound { Sound.play("ui_sheet_down") }
+        withAnimation(.spring(response: 0.36, dampingFraction: 0.9)) {
+            showStore = false
+            shopDrag = 0
+        }
+    }
+
     // MARK: - Top bar
+
+    /// The tree's tune at home, each room's own tune inside. The Shop keeps whatever is playing (Shannon, 16 Nov);
+    /// its own tune (`Sound.Track.store`) is saved for the café or the kitchen later.
+    private var musicTrack: Sound.Track {
+        guard let room = store.currentRoom else { return .tree }
+        return Sound.track(for: room)
+    }
 
     /// Back / people button, the name sign, and your coins (or Done while decorating).
     private var hud: some View {
@@ -331,6 +630,7 @@ struct HouseView: View {
                 HStack(alignment: .top) {
                     if store.currentRoom != nil {
                         roundButton("chevron.left", label: "Back to the tree") {
+                            Sound.play("sfx_door_close")
                             decorating = false
                             store.enterRoom(nil)
                         }
@@ -341,7 +641,16 @@ struct HouseView: View {
                     }
                     Spacer(minLength: 4)
                     VStack(alignment: .trailing, spacing: 10) {
-                        CoinPill(coins: store.wallet.coins, scale: 1.15)
+                        CoinPill(coins: coinsShown ?? store.wallet.coins, scale: 1.15)
+                            .keyframeAnimator(initialValue: CGFloat(1), trigger: coinLanded) { pill, s in
+                                pill.scaleEffect(s, anchor: .leading)
+                            } keyframes: { _ in
+                                KeyframeTrack {
+                                    CubicKeyframe(1.13, duration: 0.06)
+                                    SpringKeyframe(1, duration: 0.22, spring: .bouncy)
+                                }
+                            }
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { coinPillFrame = $0 }
                         if !decorating { activitiesButton }
                     }
                 }
@@ -354,7 +663,8 @@ struct HouseView: View {
             }
             Spacer()
             // Shop above Decorate at the bottom right, on the tree and in every room (Shannon, 15 Nov: layout B).
-            if !decorating, !showStore {
+            // (They step aside while a space is tried on the tree, and while it sparkles after buying.)
+            if !decorating, !showStore, spaceTrial == nil, spaceSparkle == nil {
                 HStack {
                     Spacer()
                     VStack(alignment: .trailing, spacing: 10) {
@@ -379,14 +689,14 @@ struct HouseView: View {
             VStack(spacing: 2) {
                 Text(store.displayName(of: room))
                     .font(.system(size: 18, weight: .heavy, design: .rounded)).lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                    .minimumScaleFactor(0.6)            // "Your peach pod" fits on a 375-pt phone
                 if let line = store.statusLine(for: room) {
                     Text(line).font(.system(size: 11, weight: .semibold, design: .rounded))
                         .foregroundStyle(Color(hex: "#7A746C")).lineLimit(1)
                 }
             }
             .foregroundStyle(ink)
-            .padding(.horizontal, 16).padding(.vertical, 7)
+            .padding(.horizontal, 13).padding(.vertical, 7)
             .background(sign)
         } else if GameConfig.multipleTrees {
             // Tap the tree's name to see all your houses, switch, or join/create another.
@@ -403,16 +713,23 @@ struct HouseView: View {
 
     /// The tree's name on its wooden sign, with a small line under it.
     private func treeSign(_ line: String) -> some View {
-        VStack(spacing: 2) {
-            Text(store.house?.name ?? "Maple Tree")
-                .font(.system(size: 22, weight: .heavy, design: .rounded)).lineLimit(1)
-                .minimumScaleFactor(0.7)
+        let name = store.house?.name ?? "Maple Tree"
+        let font = { (size: CGFloat) in Font.system(size: size, weight: .heavy, design: .rounded) }
+        return VStack(spacing: 2) {
+            // The sign is only ~95 pt wide (clear of the coins), and a name can be 18 letters: big on one line if it
+            // fits, a bit smaller if not, and on two lines for the longest (it was cut off with "…" before).
+            ViewThatFits(in: .horizontal) {
+                Text(name).font(font(22)).lineLimit(1)
+                Text(name).font(font(18)).lineLimit(1)
+                Text(name).font(font(16)).lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.7)
+            }
             Text(line)
                 .font(.system(size: 10, weight: .bold, design: .rounded))
                 .foregroundStyle(Color(hex: "#7A746C"))
+                .lineLimit(1).minimumScaleFactor(0.8)
         }
         .foregroundStyle(ink)
-        .padding(.horizontal, 18).padding(.vertical, 8)
+        .padding(.horizontal, 14).padding(.vertical, 8)
         .background(sign)
     }
 
@@ -429,17 +746,24 @@ struct HouseView: View {
         .accessibilityLabel(label)
     }
 
-    /// Decorate: ChatGPT's coral pill with the paintbrush. Where you can't decorate (the tree itself, a friend's room,
-    /// a shared room you were switched off for) it stays, greyed with a padlock, and tapping it says why.
+    /// Decorate: ChatGPT's coral pill with the paintbrush. Where you can't decorate (a friend's room, a shared room you
+    /// were switched off for) it stays, greyed with a padlock, and tapping it says why. On the tree it opens a tray of
+    /// your spaces only, to switch what stands on your deck (Shannon, 17 Nov).
     private func decorateButton(_ room: Room?) -> some View {
-        let allowed = room.map { store.canEdit($0) } ?? false
+        let allowed = room.map { store.canEdit($0) } ?? (myRoom != nil)
         return Button {
-            if let room, allowed {
+            if allowed {
+                Haptics.light()
+                Sound.play("deco_on")
                 showStore = false
                 decorating = true
             } else if let room {
+                Haptics.warning()
+                Sound.play("ui_warn")
                 store.status = store.noPermissionMessage(for: room)
             } else {
+                Haptics.warning()
+                Sound.play("ui_warn")
                 store.status = "Oops, you can't decorate the tree itself. Go into a room first!"
             }
         } label: {
@@ -491,12 +815,14 @@ struct HouseView: View {
         return GeometryReader { geo in
             SpriteView(scene: holder.scene)
                 .onChange(of: snapshot, initial: true) { _, new in holder.scene.apply(new) }
+                .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: { roomOrigin = $0 }
             // The red X and green check right above the selected piece.
             if decorating, let anchor = selectionAnchor,
                let item = store.items(in: room.id).first(where: { $0.id == selectedID }) {
-                selectionBubble(item)
+                let half = Self.bubbleHalfWidth(flip: Treehouse.isTerraces(room))
+                selectionBubble(item, flip: Treehouse.isTerraces(room))
                     .fixedSize()
-                    .position(x: min(max(anchor.x, Self.bubbleHalfWidth + 8), geo.size.width - Self.bubbleHalfWidth - 8),
+                    .position(x: min(max(anchor.x, half + 8), geo.size.width - half - 8),
                               y: max(anchor.y - 32, 150))
             }
         }
@@ -504,15 +830,22 @@ struct HouseView: View {
 
     /// ✕ and ✓ are the same size, so the pair is centred over the piece (Shannon, 15 Nov).
     private static let bubbleButton: CGFloat = 50
-    private static let bubbleHalfWidth: CGFloat = bubbleButton + 5
+    /// The small flip button between them, on the terraces only (Shannon, 16 Nov: sets can't turn, so they flip;
+    /// a button is clearer than tapping the set again).
+    private static let flipButton: CGFloat = 36
+    private static func bubbleHalfWidth(flip: Bool) -> CGFloat {
+        flip ? bubbleButton + 10 + flipButton / 2 : bubbleButton + 5
+    }
 
     /// Red X: take the piece out (a piece being tried on just disappears; anything else goes back to your storage).
     /// Green check: done (a piece being tried on is bought first; its price was on its Shop card).
-    private func selectionBubble(_ item: PlacedItem) -> some View {
+    private func selectionBubble(_ item: PlacedItem, flip: Bool) -> some View {
         let trying = item.id == HouseStore.tryOnID
         let price = item.definition.price
         return HStack(spacing: 10) {
             Button {
+                Haptics.light()
+                Sound.play("deco_putaway")
                 if trying {
                     store.cancelTryOn()
                     selectedID = nil
@@ -533,10 +866,35 @@ struct HouseView: View {
             .buttonStyle(PressStyleButton())
             .accessibilityLabel(trying ? "Don't buy it" : "Put it away")
 
+            if flip {
+                Button {
+                    Haptics.selection()
+                    Sound.play("deco_tick")
+                    if trying { store.flipTryOn() } else { store.flipItem(item) }
+                } label: {
+                    artButton("ui_flip", size: Self.flipButton, fallback: "arrow.left.and.right", color: "#C98A1A")
+                }
+                .buttonStyle(PressStyleButton())
+                .accessibilityLabel("Flip it")
+            }
+
             Button {
                 if trying {
-                    if store.buyTryOn() { finishDecorating() }
+                    if let t = store.tryOn { holder.scene.celebrate(type: t.definition.id, col: t.col, row: t.row) }
+                    let before = store.wallet.coins
+                    let piece = selectionAnchor.map { CGPoint(x: $0.x + roomOrigin.x, y: $0.y + roomOrigin.y + 40) }
+                    if store.buyTryOn() {
+                        Haptics.success()
+                        Sound.play("jg_buy")
+                        if let piece { spendCoins(to: piece, spent: before - store.wallet.coins, startingAt: before) }
+                        finishDecorating()
+                    } else {
+                        Haptics.warning()
+                        Sound.play("ui_warn")
+                        holder.scene.cancelCelebration()
+                    }
                 } else {
+                    Sound.play("deco_off")
                     finishDecorating()
                 }
             } label: {
@@ -610,18 +968,23 @@ struct HouseView: View {
 
     /// A short sheet at the bottom, like the demo: only what's in your storage, one row of tiles.
     /// The tab bar steps aside while it's open, so most of the room stays visible.
-    private func decorateSheet(_ room: Room) -> some View {
+    /// On the tree (`onTree`, `room` = your own deck) it shows only your spaces; Furniture is there but locked.
+    private func decorateSheet(_ room: Room, onTree: Bool = false) -> some View {
         let mine = room.kind == .bedroom && room.ownerID == store.uid
-        let tab = mine ? trayTab : .furniture
+        let tab = onTree ? .space : (mine ? trayTab : .furniture)
         return VStack(spacing: 8) {
             Capsule().fill(Color(hex: "#DDD3C3")).frame(width: 40, height: 5)
             HStack(spacing: 6) {
-                Text("Decorate").font(.system(size: 16, weight: .heavy, design: .rounded))
+                Text(onTree ? "Your deck" : "Decorate").font(.system(size: 16, weight: .heavy, design: .rounded))
                 Spacer()
-                trayTabButton(.furniture, selected: tab)
+                if onTree {
+                    lockedTrayTab(.furniture)
+                } else {
+                    trayTabButton(.furniture, selected: tab)
+                }
                 if mine { trayTabButton(.space, selected: tab) }       // your own room only
                 if selectedID == nil {
-                    Button { finishDecorating() } label: {
+                    Button { Sound.play("deco_off"); finishDecorating() } label: {
                         artButton("ui_ok", size: 38, fallback: "checkmark", color: "#5E9E48")
                     }
                     .buttonStyle(PressStyleButton())
@@ -653,7 +1016,7 @@ struct HouseView: View {
     }
 
     private func trayTabButton(_ tab: TrayTab, selected: TrayTab) -> some View {
-        Button { trayTab = tab } label: {
+        Button { Haptics.selection(); Sound.play("ui_tab"); trayTab = tab } label: {
             Text(tab.rawValue)
                 .font(.system(size: 12, weight: .heavy, design: .rounded))
                 .foregroundStyle(tab == selected ? .white : ink)
@@ -664,10 +1027,30 @@ struct HouseView: View {
         .buttonStyle(.plain)
     }
 
+    /// A tab you can't use here: greyed, with a padlock; tapping it says where it works.
+    private func lockedTrayTab(_ tab: TrayTab) -> some View {
+        Button {
+            Haptics.warning()
+            Sound.play("ui_warn")
+            store.status = "Furniture goes inside. Tap your deck to go in and decorate it."
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "lock.fill").font(.system(size: 10, weight: .heavy))
+                Text(tab.rawValue).font(.system(size: 12, weight: .heavy, design: .rounded))
+            }
+            .foregroundStyle(Color(hex: "#9A948C"))
+            .padding(.horizontal, 10).padding(.vertical, 5)
+            .background(Capsule().fill(Color(hex: "#EEE9E1")))
+            .overlay(Capsule().strokeBorder(Color(hex: "#B9B2A8"), lineWidth: 2))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(tab.rawValue), locked on the tree")
+    }
+
     /// What's in your storage, in Store order. Tap a tile to put that piece in the room.
     @ViewBuilder
     private func furnitureTiles(_ room: Room) -> some View {
-        let owned = ItemCatalog.all.filter { store.wallet.count($0.id) > 0 }
+        let owned = ItemCatalog.all.filter { store.wallet.count($0.id) > 0 && Treehouse.fits($0.id, in: room) }
         if owned.isEmpty {
             VStack(spacing: 4) {
                 Text("Your storage is empty").font(.system(size: 13, weight: .heavy, design: .rounded))
@@ -691,7 +1074,14 @@ struct HouseView: View {
             ForEach(owned) { def in
                 trayTile(picture: def.assetName, name: def.name, selected: false,
                          count: store.wallet.count(def.id), price: nil) {
-                    if let id = store.addItem(def, to: room) { selectedID = id }
+                    if let id = store.addItem(def, to: room) {
+                        Haptics.light()
+                        Sound.play("deco_place")
+                        selectedID = id
+                    } else {
+                        Haptics.warning()
+                        Sound.play("ui_warn")
+                    }
                 }
             }
         }
@@ -700,20 +1090,28 @@ struct HouseView: View {
     /// Kinds of space: the bare deck you start with, then the ones from the Store (locked until bought).
     @ViewBuilder
     private func spaceTiles(_ room: Room) -> some View {
-        trayTile(picture: Treehouse.bareDeckPicture, name: "Bare deck", selected: room.space.isEmpty,
+        // The bare deck from outside, like the other spaces' tiles (the plain deck the tree draws), if it's there.
+        let bare = NodeFactory.image(named: Treehouse.starterDeckPicture) != nil ? Treehouse.starterDeckPicture
+                                                                                 : Treehouse.bareDeckPicture
+        trayTile(picture: bare, name: "Bare deck", selected: room.space.isEmpty,
                  count: 1, price: nil) {
+            Haptics.selection()
+            Sound.play("deco_space")
             store.setSpace(nil, for: room)
         }
         ForEach(Treehouse.kinds) { kind in
             trayTile(picture: kind.outside, name: kind.name, selected: room.space == kind.id,
                      count: 1, price: store.owns(kind) ? nil : kind.price) {
                 if store.owns(kind) {
+                    Haptics.success()
+                    Sound.play("deco_space")
                     store.setSpace(kind, for: room)
                 } else {
                     decorating = false
                     selectedID = nil
+                    shopAisle = "Spaces"
+                    shopScroll = kind.bagKey
                     showStore = true
-                    store.status = "The \(kind.name) is in the Shop's Spaces aisle"
                 }
             }
         }
@@ -794,14 +1192,18 @@ struct HouseView: View {
     }
 
     private func tap(_ tab: Tab) {
+        Haptics.selection()
         switch tab {
         case .store:
+            Sound.play(showStore ? "ui_sheet_down" : "shop_open")
             showStore.toggle()              // tapping Store again closes it
         case .tree:
+            Sound.play(store.currentRoom != nil ? "sfx_door_close" : "ui_tab")
             showStore = false
             decorating = false
             store.enterRoom(nil)
         case .activities:
+            Sound.play("ui_sheet_up")
             showStore = false
             decorating = false
             showActivities = true

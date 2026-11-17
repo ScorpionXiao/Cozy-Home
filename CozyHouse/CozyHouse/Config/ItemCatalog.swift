@@ -25,9 +25,10 @@ struct ItemDefinition: Identifiable, Equatable {
 }
 
 enum ItemCatalog {
-    /// Pieces taken out of the game (Shannon, 15 Nov: the loveseat made the room's proportions confusing). They aren't
-    /// sold or drawn, and anyone who had one gets its price back (HouseStore.refundRetired / tidyFloor).
-    static let retired: Set<String> = ["sofa_green"]
+    /// Pieces taken out of the game (Shannon, 15 Nov: the loveseat made the room's proportions confusing; 16 Nov: she
+    /// didn't like the plain lantern post on the big deck). They aren't sold or drawn, and anyone who had one gets its
+    /// price back (HouseStore.refundRetired / tidyFloor).
+    static let retired: Set<String> = ["sofa_green", "pl_lantern_post"]
 
     /// Every piece, in Store-aisle order.
     static let all: [ItemDefinition] = {

@@ -13,6 +13,10 @@ struct HouseSettingsView: View {
     @State private var houseName = ""
     @State private var confirmDelete = false
     @State private var copied = false
+    // Sound and vibration (the teammate's feedback branch, merged 15 Nov): stored on the phone.
+    @AppStorage(Haptics.settingKey) private var hapticsOn = true
+    @AppStorage(Sound.musicKey) private var musicOn = true
+    @AppStorage(Sound.effectsKey) private var effectsOn = true
 
     private let ink = Color(hex: "#4A2F1C")
     private let soft = Color(hex: "#8A6240")
@@ -68,9 +72,10 @@ struct HouseSettingsView: View {
                 .foregroundStyle(soft)
         }
         .padding(.horizontal, 18).padding(.vertical, 10)
-        .background(RoundedRectangle(cornerRadius: 14).fill(Color(hex: "#F6E7C8")))
+        // The drop shadow sits under the tab only (on the whole view it doubled the letters).
+        .background(RoundedRectangle(cornerRadius: 14).fill(Color(hex: "#F6E7C8"))
+            .shadow(color: wood.opacity(0.25), radius: 0, y: 3))
         .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(wood, lineWidth: 2.5))
-        .shadow(color: wood.opacity(0.25), radius: 0, y: 3)
         .padding(.trailing, 60)         // clear of the ✕
     }
 
@@ -132,11 +137,11 @@ struct HouseSettingsView: View {
             TextField("", text: text, prompt: Text(placeholder).foregroundColor(Color(hex: "#C9AE8A")))
                 .font(.system(size: 16, weight: .bold, design: .rounded))
                 .submitLabel(.done)
-                .onSubmit(onSave)
+                .onSubmit { Haptics.light(); Sound.play("ui_save"); onSave() }
                 .padding(.horizontal, 12).frame(height: 44)
                 .background(RoundedRectangle(cornerRadius: 14).fill(Color(hex: "#FFFDF7")))
                 .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color(hex: "#D9C4A3"), lineWidth: 2))
-            Button(action: onSave) {
+            Button { Haptics.light(); Sound.play("ui_save"); onSave() } label: {
                 Text("Save")
                     .font(.system(size: 15, weight: .heavy, design: .rounded))
                     .foregroundStyle(.white)
@@ -151,8 +156,7 @@ struct HouseSettingsView: View {
     // MARK: Cards
 
     private func codeCard(_ house: House) -> some View {
-        cardBox("Invite a friend",
-                note: "On their phone: Enter → Join a friend → type this code. A new room grows on the tree for them.") {
+        cardBox("Invite a friend") {
             HStack(spacing: 8) {
                 ForEach(Array(house.id.enumerated()), id: \.offset) { pair in
                     Text(String(pair.element))
@@ -167,6 +171,8 @@ struct HouseSettingsView: View {
             HStack(spacing: 10) {
                 chunkyButton(copied ? "Copied!" : "Copy code", icon: copied ? "checkmark" : "doc.on.doc") {
                     UIPasteboard.general.string = house.id
+                    Haptics.light()
+                    Sound.play("ui_copy")
                     copied = true
                     Task { @MainActor in
                         try? await Task.sleep(nanoseconds: 1_600_000_000)
@@ -206,23 +212,6 @@ struct HouseSettingsView: View {
                     .padding(.horizontal, 10).padding(.vertical, 8)
                     .background(RoundedRectangle(cornerRadius: 14).fill(Color(hex: "#FFF1E2")))
                 }
-                if store.isOwner {
-                    HStack {
-                        Text("Room for").font(.system(size: 15, weight: .heavy, design: .rounded))
-                        Spacer()
-                        stepButton("minus", enabled: house.maxPlayers > max(1, house.members.count)) {
-                            store.setMaxPlayers(house.maxPlayers - 1)
-                        }
-                        Text("\(house.maxPlayers)")
-                            .font(.system(size: 18, weight: .black, design: .rounded))
-                            .frame(minWidth: 30)
-                        stepButton("plus", enabled: house.maxPlayers < GameConfig.maxPlayersLimit) {
-                            store.setMaxPlayers(house.maxPlayers + 1)
-                        }
-                        Text("players").font(.system(size: 15, weight: .heavy, design: .rounded))
-                    }
-                    .padding(.top, 4)
-                }
             }
         }
     }
@@ -236,35 +225,16 @@ struct HouseSettingsView: View {
             .overlay(Capsule().strokeBorder(wood, lineWidth: 1.5))
     }
 
-    private func stepButton(_ icon: String, enabled: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 13, weight: .black))
-                .foregroundStyle(ink)
-                .frame(width: 34, height: 34)
-                .background(Circle().fill(Color(hex: "#F6E7C8")))
-                .overlay(Circle().strokeBorder(wood, lineWidth: 2))
-        }
-        .buttonStyle(.plain)
-        .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.35)
-        .accessibilityLabel(icon == "plus" ? "One more spot" : "One less spot")
-    }
-
-    /// Who may decorate: your room (you decide) and, for the house owner, the shared rooms.
+    /// Who may decorate: your room (you decide) and, for the house owner, the shared rooms. Only once a friend has
+    /// moved in (Shannon, 16 Nov: the empty "once friends move in…" card is gone).
     @ViewBuilder
     private func decorateCard(_ house: House) -> some View {
         let rooms = store.rooms.filter { store.canManagePermissions(of: $0) }
-        let anyone = house.members.contains { $0 != store.uid }
-        if !rooms.isEmpty {
+        if !rooms.isEmpty, house.members.contains(where: { $0 != store.uid }) {
             cardBox("Who can decorate",
-                    note: anyone
-                        ? "Your room is only yours unless you switch a friend on. Shared spaces are for everyone unless you switch someone off."
-                        : "Once friends move in, choose here who can decorate your room and the shared spaces.") {
-                if anyone {
-                    VStack(spacing: 10) {
-                        ForEach(rooms) { room in permissionRow(room, house: house) }
-                    }
+                    note: "Your room is only yours unless you switch a friend on. Shared spaces are for everyone unless you switch someone off.") {
+                VStack(spacing: 10) {
+                    ForEach(rooms) { room in permissionRow(room, house: house) }
                 }
             }
         }
@@ -304,14 +274,40 @@ struct HouseSettingsView: View {
                 .buttonStyle(.plain)
             }
             field("Nickname", text: $nickname) { store.setNickname(nickname) }
+            VStack(spacing: 0) {
+                switchRow("Music", icon: "music.note", isOn: $musicOn) { _ in Sound.musicSettingChanged() }
+                Divider().overlay(Color(hex: "#E7D7BF"))
+                switchRow("Sound effects", icon: "speaker.wave.2.fill", isOn: $effectsOn) { on in if on { Sound.play("ui_pop") } }
+                Divider().overlay(Color(hex: "#E7D7BF"))
+                switchRow("Vibration", icon: "iphone.radiowaves.left.and.right", isOn: $hapticsOn) { on in if on { Haptics.light() } }
+            }
+            .padding(.horizontal, 12)
+            .background(RoundedRectangle(cornerRadius: 14).fill(Color(hex: "#FFFDF7")))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color(hex: "#D9C4A3"), lineWidth: 2))
         }
+    }
+
+    /// One sound/vibration switch, in the card's style.
+    private func switchRow(_ title: String, icon: String, isOn: Binding<Bool>, changed: @escaping (Bool) -> Void) -> some View {
+        Toggle(isOn: isOn) {
+            Label(title, systemImage: icon)
+                .font(.system(size: 15.5, weight: .bold, design: .rounded))
+                .foregroundStyle(ink)
+        }
+        .tint(leaf)
+        .frame(height: 46)
+        .onChange(of: isOn.wrappedValue) { _, on in changed(on) }
     }
 
     private var ownerCard: some View {
         cardBox("Treehouse name",
                 note: "Deleting removes the treehouse, every room and all furniture, for everyone. It can't be undone.") {
             field("Treehouse name", text: $houseName) { store.renameHouse(houseName) }
-            chunkyButton("Delete this treehouse", icon: "trash", filled: false, danger: true) { confirmDelete = true }
+            chunkyButton("Delete this treehouse", icon: "trash", filled: false, danger: true) {
+                Haptics.warning()
+                Sound.play("ui_warn")
+                confirmDelete = true
+            }
                 .disabled(store.busy)
                 .padding(.top, 4)
         }
@@ -320,6 +316,8 @@ struct HouseSettingsView: View {
     private var leaveCard: some View {
         cardBox(note: "Your room stays on the tree, so it's all still there if you come back.") {
             chunkyButton("Move out of this treehouse", icon: "door.left.hand.open", filled: false, danger: true) {
+                Haptics.warning()
+                Sound.play("ui_warn")
                 dismiss()
                 Task { await store.leaveHouse() }
             }

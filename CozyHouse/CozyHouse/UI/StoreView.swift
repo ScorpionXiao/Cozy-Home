@@ -1,16 +1,20 @@
 import SwiftUI
 
 /// The Shop: a short drawer along the bottom (Shannon, 15 Nov), so the room stays in view. "Shop", your coins and ✕ on
-/// top; the aisles as a row of chips (the furniture aisles first, Beds first, then Spaces); and one row of the aisle's
-/// pieces scrolling sideways.
+/// top; the aisles as a row of chips (Spaces first, then the furniture aisles); and one row of the aisle's pieces
+/// scrolling sideways. Both rows scroll inside the drawer's border, never under it.
 ///
 /// Tap furniture and the drawer closes and puts it in your room to try (HouseView.tryOn): move it, then the green check
-/// buys it, or ✕ takes it away and opens the drawer again where you were. Spaces (kinds of room, bought once) still
-/// use the buy bar.
+/// buys it, or ✕ takes it away and opens the drawer again where you were. Spaces (kinds of room, bought once) work the
+/// same way on the tree (HouseView.trySpace): your deck shows the space, with ✕ and ✓ above it.
 struct StoreView: View {
     @EnvironmentObject var store: HouseStore
     var onClose: () -> Void
     var onTryOn: (ItemDefinition) -> Void = { _ in }
+    var onTrySpace: (Treehouse.Kind) -> Void = { _ in }
+    /// Opened on the big deck's terraces: only the group sets drawn for them (Shannon, 16 Nov). Everywhere else the
+    /// group sets aren't sold.
+    var terraces = false
 
     /// One thing on a shelf: a kind of space or a piece of furniture.
     private enum Ware: Identifiable, Equatable {
@@ -50,23 +54,30 @@ struct StoreView: View {
         var id: String { name }
     }
 
-    /// Furniture first, starting with Beds; the kinds of space (Peach Pod, Cottage...) come last (Shannon, 15 Nov).
-    private static let aisles: [Aisle] =
-        ItemCatalog.aisles.map { Aisle(name: $0.name, icon: $0.icon, wares: $0.items.map { .piece($0) }) }
-        + [Aisle(name: "Spaces", icon: "c2s_kind_mushroom", wares: Treehouse.kinds.map { .kind($0) })]
+    /// The kinds of space (Peach Pod, Cottage...) are the first chip, then the furniture aisles (Shannon, 15 Nov evening;
+    /// that morning Spaces was last).
+    private static let allAisles: [Aisle] =
+        [Aisle(name: "Spaces", icon: "c2s_kind_mushroom", wares: Treehouse.kinds.map { .kind($0) })]
+        + ItemCatalog.aisles.map { Aisle(name: $0.name, icon: $0.icon, wares: $0.items.map { .piece($0) }) }
+
+    /// The Shop opens on the first furniture aisle (Beds), not on Spaces: the guide says "tap a piece and it pops into
+    /// your room to try", and spaces are bought with the buy bar instead.
+    private var aisles: [Aisle] {
+        Self.allAisles.filter { Treehouse.terracesAisles.contains($0.name) == terraces }
+    }
+    private var opening: Aisle { aisles.first { $0.name != "Spaces" } ?? aisles[0] }
 
     /// Which aisle and which piece the drawer was showing: kept by HouseView, so the drawer opens again exactly where
     /// the player left it (after trying a piece and tapping ✕).
     @Binding var aisle: String?
     @Binding var scrolledTo: String?
-    @State private var pick: Ware?
 
     private let brown = Color(hex: "#4A2F1C")
     private let wood = Color(hex: "#5A3D29")
     private let paper = Color(hex: "#FBF4E9")
     private let accent = Color(hex: "#E9763D")
 
-    private var current: Aisle { Self.aisles.first { $0.id == aisle } ?? Self.aisles[0] }
+    private var current: Aisle { aisles.first { $0.id == aisle } ?? opening }
 
     /// A short drawer along the bottom (Shannon, 15 Nov: option A), so the room stays in view while shopping: the
     /// aisles as chips in a row, and one row of the aisle's pieces scrolling sideways (the next card peeks in).
@@ -77,7 +88,10 @@ struct StoreView: View {
                 Text("Shop").font(.system(size: 21, weight: .heavy, design: .rounded)).foregroundStyle(brown)
                 Spacer()
                 CoinPill(coins: store.wallet.coins, scale: 0.8)
-                Button(action: onClose) {
+                Button {
+                    Sound.play("ui_sheet_down")
+                    onClose()
+                } label: {
                     Image(systemName: "xmark").font(.system(size: 15, weight: .bold)).foregroundStyle(brown)
                         .frame(width: 32, height: 32)
                 }
@@ -87,14 +101,6 @@ struct StoreView: View {
             .padding(.horizontal, 16)
             aisleChips
             shelf
-                .overlay(alignment: .bottom) {
-                    if let pick {
-                        buyBar(pick)
-                            .padding(.horizontal, 12)
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
-                    }
-                }
-                .animation(.easeOut(duration: 0.2), value: pick)
         }
         .padding(.top, 8).padding(.bottom, 12)
         .background(
@@ -103,7 +109,6 @@ struct StoreView: View {
                 .overlay(UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24).strokeBorder(wood, lineWidth: 2.5))
                 .padding(.bottom, -40)
                 .ignoresSafeArea(edges: .bottom))
-        .onChange(of: aisle) { _, _ in pick = nil }
     }
 
     // MARK: Aisles (a row of chips)
@@ -112,9 +117,11 @@ struct StoreView: View {
         ScrollViewReader { reader in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 7) {
-                    ForEach(Self.aisles) { a in
+                    ForEach(aisles) { a in
                         let on = a.id == current.id
                         Button {
+                            Haptics.selection()
+                            Sound.play("ui_tab")
                             withAnimation(.easeOut(duration: 0.2)) { aisle = a.id; scrolledTo = nil }
                         } label: {
                             HStack(spacing: 5) {
@@ -130,11 +137,15 @@ struct StoreView: View {
                         .id(a.id)
                     }
                 }
-                .padding(.horizontal, 12)
+                .padding(.horizontal, Self.rowInset)
             }
+            .insideBorder()
             .onAppear { reader.scrollTo(current.id, anchor: .center) }
         }
     }
+
+    /// Where the two sideways rows start: lined up with "Shop" (16 pt in) once `insideBorder` has taken its 12.
+    private static let rowInset: CGFloat = 4
 
     // MARK: The aisle's pieces (one row, sideways)
 
@@ -145,9 +156,10 @@ struct StoreView: View {
                     ForEach(current.wares) { ware in card(ware).frame(width: 98).id(ware.id) }
                 }
                 .scrollTargetLayout()
-                .padding(.horizontal, 12)
+                .padding(.horizontal, Self.rowInset)
             }
             .scrollPosition(id: $scrolledTo, anchor: .leading)
+            .insideBorder()
             .onAppear {
                 // Back where the player left it (the binding alone doesn't scroll a row that's only just appeared).
                 guard let id = scrolledTo else { return }
@@ -160,17 +172,18 @@ struct StoreView: View {
 
     private func card(_ ware: Ware) -> some View {
         Button {
+            Haptics.selection()
+            Sound.play("ui_pop")
             switch ware {
             case .piece(let def): onTryOn(def)
-            case .kind: pick = pick == ware ? nil : ware
+            case .kind(let k): onTrySpace(k)
             }
         } label: {
             VStack(spacing: 3) {
                 RoundedRectangle(cornerRadius: 14)
-                    .fill(pick == ware ? Color(hex: "#FBE3D3") : Color(hex: "#F5E4CF"))
+                    .fill(Color(hex: "#F5E4CF"))
                     .frame(height: 84)
                     .overlay(picture(ware.picture).padding(8))
-                    .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(pick == ware ? Color(hex: "#D9653B") : .clear, lineWidth: 2))
                     .overlay(alignment: .topTrailing) {
                         if let badge = badge(ware) {
                             Text(badge)
@@ -204,56 +217,6 @@ struct StoreView: View {
         }
     }
 
-    // MARK: Buy bar
-
-    private func buyBar(_ ware: Ware) -> some View {
-        let owned: Bool = { if case .kind(let k) = ware { return store.owns(k) } else { return false } }()
-        let short = ware.price - store.wallet.coins
-        let can = !owned && short <= 0 && store.walletLoaded
-        return HStack(spacing: 10) {
-            picture(ware.picture).frame(width: 44, height: 40)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(ware.name).font(.system(size: 14, weight: .heavy, design: .rounded)).foregroundStyle(brown).lineLimit(1)
-                Text(note(ware, owned: owned))
-                    .font(.system(size: 11, weight: .bold, design: .rounded)).foregroundStyle(Color(hex: "#8A6240")).lineLimit(2)
-            }
-            Spacer(minLength: 0)
-            Button { buy(ware) } label: {
-                HStack(spacing: 6) {
-                    if can { CoinDot(size: 13) }
-                    Text(owned ? "Yours" : (short > 0 ? "Need \(short) more" : "\(ware.price) · Buy"))
-                        .font(.system(size: 13.5, weight: .heavy, design: .rounded))
-                }
-                .foregroundStyle(can ? .white : Color(hex: "#7A6A58"))
-                .padding(.horizontal, 13).frame(height: 38)
-                .background(RoundedRectangle(cornerRadius: 14).fill(can ? accent : Color(hex: "#EADCC6")))
-                .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(wood, lineWidth: 2))
-            }
-            .buttonStyle(.plain)
-            .disabled(!can)
-        }
-        .padding(.leading, 10).padding(.trailing, 7).padding(.vertical, 7)
-        .background(RoundedRectangle(cornerRadius: 18).fill(.white).shadow(color: wood, radius: 0, y: 4))
-        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(wood, lineWidth: 2))
-    }
-
-    private func note(_ ware: Ware, owned: Bool) -> String {
-        switch ware {
-        case .kind:
-            return owned ? "Yours: switch to it in Decorate → Space" : "A whole room: its inside wall and its outside"
-        case .piece(let d):
-            let n = store.ownCount(d)
-            return n > 0 ? "You have \(n)" : "Goes to your storage"
-        }
-    }
-
-    private func buy(_ ware: Ware) {
-        switch ware {
-        case .kind(let k): store.buy(k)
-        case .piece(let d): store.buy(d)
-        }
-    }
-
     @ViewBuilder
     private func picture(_ name: String) -> some View {
         if let image = NodeFactory.image(named: name) {
@@ -265,6 +228,25 @@ struct StoreView: View {
 }
 
 /// A small gold coin, for prices on cards and buttons.
+/// A sideways row inside the Shop drawer: it scrolls within 12 pt of the drawer's edges and fades out just before them,
+/// so chips and cards never run under the drawer's border (Shannon, 15 Nov evening).
+private struct InsideBorder: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .clipped()
+            .mask(HStack(spacing: 0) {
+                LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing).frame(width: 10)
+                Rectangle()
+                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 10)
+            })
+            .padding(.horizontal, 12)
+    }
+}
+
+private extension View {
+    func insideBorder() -> some View { modifier(InsideBorder()) }
+}
+
 struct CoinDot: View {
     var size: CGFloat = 14
     var body: some View { GoldCoin().frame(width: size, height: size) }
@@ -309,10 +291,12 @@ struct CoinPill: View {
             GoldCoin()
                 .frame(width: 38 * scale, height: 38 * scale)
                 .shadow(color: Color(hex: "#5A3D29").opacity(0.3), radius: 0, y: 2 * scale)
-            Text(coins.formatted())
+            // Counts to a new total instead of jumping: up as chore coins land, down when you buy something.
+            CountingNumber(value: Double(coins))
                 .font(.system(size: 14.5 * scale, weight: .heavy, design: .rounded))
                 .foregroundStyle(Color(hex: "#4A2F1C"))
                 .monospacedDigit()
+                .animation(.easeOut(duration: 0.4), value: coins)
         }
         .padding(.trailing, 12 * scale)
         .background {

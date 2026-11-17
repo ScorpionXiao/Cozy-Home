@@ -24,7 +24,7 @@ enum GameConfig {
     /// Shared rooms every house gets: (room id, picture, name). "living" keeps its old id
     /// so houses made before the treehouse art still have their shared room.
     static let sharedRooms: [(id: String, view: String, name: String)] = [
-        ("living", "deck", "The big deck"),
+        ("living", "terraces", "The big deck"),          // split-level terraces since 16 Nov (older houses: "deck")
         ("cafe", "cafe", "The café"),
         ("nook", "hollow", "The reading nook"),
     ]
@@ -45,9 +45,21 @@ enum GameConfig {
         #endif
     }
 
-    /// A finished chore turns up again after this long (the HTML game's demo used 2 minutes as a stand-in for
-    /// "every few hours").
-    static let choreBack: TimeInterval = 2 * 60 * 60
+    /// Debug builds only: launch with `-allChoresReady` and every chore is always waiting (done ones don't leave the
+    /// list), to go through all the mini games one after another (Shannon, 15 Nov evening). Coins are still paid.
+    static var allChoresReady: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments.contains("-allChoresReady")
+        #else
+        return false
+        #endif
+    }
+
+    /// A finished chore turns up again after this long, or at the next morning refresh if that's sooner
+    /// (Shannon, 16 Nov: option B; see ChoreClock). Was 2 hours with no morning refresh.
+    static let choreBack: TimeInterval = 3 * 60 * 60
+    /// Every chore is waiting again from this hour each morning (the phone's local time).
+    static let choreMorningHour = 6
 
     /// A player counts as "in the house" if their presence was updated this recently.
     static let presenceTimeout: TimeInterval = 180
@@ -56,6 +68,11 @@ enum GameConfig {
 
     /// Room id of the big deck (the first shared room). Bedrooms use "bedroom_<playerID>".
     static let livingRoomID = "living"
+    /// Treehouses made before 16 Nov have the old plaza in "living", and a room's grid size can't change
+    /// (firestore.rules), so their owner adds the split-level terraces as this second room. The plaza is then hidden,
+    /// and the pieces players had placed on it go back to their storage (Shannon, 17 Nov: older trees didn't show the
+    /// big deck's changes).
+    static let terracesRoomID = "terraces"
     static func bedroomID(for uid: String) -> String { "bedroom_\(uid)" }
 }
 

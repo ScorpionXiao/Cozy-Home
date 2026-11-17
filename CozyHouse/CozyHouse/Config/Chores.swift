@@ -35,7 +35,7 @@ enum Minigames {
 /// One chore: a mini-game in a particular room. Shared rooms' chores are for everyone, your own room's are yours,
 /// and in each friend's room you can water their plant for them (as "Water Jo's plant" in the HTML game).
 /// Each player does their own chores (the state is kept on the phone, per treehouse), and a done chore comes back
-/// after GameConfig.choreBack.
+/// a few hours later or the next morning (ChoreClock).
 struct Chore: Identifiable, Hashable {
     let id: String              // "mop", or "plant_<friend's id>"
     let game: Minigame

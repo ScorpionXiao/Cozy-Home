@@ -33,6 +33,8 @@ final class RoomScene: SKScene {
     /// Where to show the "Flip · Put away" bubble: the top middle of the selected piece, in the
     /// view's coordinates. nil = nothing selected, or a drag is going on.
     var onSelectionAnchor: ((CGPoint?) -> Void)?
+    /// Tapped an empty spot (the terraces) with nothing selected that fits there: its index in the catalog's spots.
+    var onEmptySpot: ((Int) -> Void)?
 
     private let board = SKNode()
     private let backgroundLayer = SKNode()
@@ -41,6 +43,9 @@ final class RoomScene: SKScene {
     private let rugLayer = SKNode()
     private let standingLayer = SKNode()     // furniture + players, sorted by depth
     private let overlayLayer = SKNode()      // selection / drag outlines
+    private let spotsNode = SKNode()         // the terraces' empty spots (in the grid layer: shown while decorating)
+    private var tappedSpot: Int?             // a touch that began on an empty spot
+    private var tapStart: CGPoint = .zero    // where that touch began (scene coordinates)
 
     private var snapshot: RoomSnapshot?
     private var builtRoom: Room?
@@ -50,6 +55,9 @@ final class RoomScene: SKScene {
     private var highlightNode: SKNode?
     private var lastUpdate: TimeInterval = 0
     private var sinceWalkCheck: TimeInterval = 0
+    /// A piece just bought (Shannon, 15 Nov: show it on the piece itself). The bought copy replaces the one being tried
+    /// a moment later, so it hops and sparkles when a piece of that type turns up on that square within 3 s.
+    private var celebrateNext: (type: String, col: Int, row: Int, until: Date)?
 
     private struct Drag {
         var item: PlacedItem
@@ -57,8 +65,20 @@ final class RoomScene: SKScene {
         var origin: GridPoint               // current snapped position
         var valid = true
         var moved = false
+        /// Terraces: from the finger to the middle of the piece's squares on screen, so the piece follows the finger
+        /// onto whichever terrace its squares end up over.
+        var toFootprint: CGVector = .zero
+        /// Terraces with spots: the spots this set can stand in (it jumps to whichever is nearest the finger).
+        var spotChoices: [Int] = []
     }
     private var drag: Drag?
+
+    /// The terraces are wider than a phone (Shannon, 16 Nov: the big deck should feel huge): dragging on empty floor
+    /// slides the view sideways across the whole picture. `panX` = how far right of the middle you're looking, in the
+    /// picture's units; `pan` = where a sideways drag started (finger x on screen, panX then).
+    private var panX: CGFloat = 0
+    private var pan: (fingerX: CGFloat, startX: CGFloat)?
+    private var panMoved = false
 
     override init(size: CGSize) {
         super.init(size: size)
@@ -83,8 +103,13 @@ final class RoomScene: SKScene {
 
     /// The scene is shown again when you go from the tree into a room. A piece selected before that (one the
     /// Store just put in your room to try) needs its X and check placed now that there's a view to place them in.
+    ///
+    /// Also (the teammate's sound branch): SpriteKit starts an audio engine of its own for every scene it shows. The
+    /// game's sound all goes through `Sound`, so this one is never used: switch it off, so it doesn't interrupt the
+    /// music (a short burst of noise on the phone when entering a room).
     override func didMove(to view: SKView) {
         super.didMove(to: view)
+        if !Sound.off { audioEngine.stop() }        // (touching it starts it: not when sound is off for testing)
         updateSelectionHighlight()
         replanBlockedWalks()
     }
@@ -107,7 +132,13 @@ final class RoomScene: SKScene {
             if drag?.item.id == item.id { continue }          // don't fight the finger
             if let existing = itemNodes[item.id], existing.item == item { continue }
             itemNodes[item.id]?.node.removeFromParent()
-            itemNodes[item.id] = (item, makeNode(for: item))
+            let node = makeNode(for: item)
+            itemNodes[item.id] = (item, node)
+            if let c = celebrateNext, c.until > Date(), item.id != HouseStore.tryOnID,
+               item.definition.id == c.type, item.col == c.col, item.row == c.row {
+                celebrateNext = nil
+                hop(node)
+            }
         }
         for (id, entry) in itemNodes where !seen.contains(id) {
             entry.node.removeFromParent()
@@ -116,9 +147,67 @@ final class RoomScene: SKScene {
 
         if old?.selectedID != new.selectedID || old?.items != new.items {
             updateSelectionHighlight()
+            if drag == nil { refreshSpots() }
         }
         if old?.items != new.items { replanBlockedWalks() }
         syncVisitors(new.visitors)
+    }
+
+    /// Call just before buying the piece being tried on: the bought one hops and sparkles when it appears.
+    func celebrate(type: String, col: Int, row: Int) {
+        celebrateNext = (type, col, row, Date().addingTimeInterval(3))
+    }
+
+    /// The purchase didn't go through (not enough coins).
+    func cancelCelebration() { celebrateNext = nil }
+
+    /// A little squash-and-hop (the node's origin is the piece's foot, so it springs up from the floor), and gold
+    /// sparkles spraying out of its middle.
+    private func hop(_ node: SKNode) {
+        let up = SKAction.scaleX(by: 0.92, y: 1.12, duration: 0.11)
+        up.timingMode = .easeOut
+        let down = SKAction.scaleX(by: 1 / 0.92 * 1.05, y: 1 / 1.12 * 0.93, duration: 0.1)
+        down.timingMode = .easeIn
+        let settle = SKAction.scaleX(by: 1 / 1.05, y: 1 / 0.93, duration: 0.16)
+        settle.timingMode = .easeOut
+        node.run(.sequence([up, down, settle]), withKey: "bought")
+
+        let frame = node.calculateAccumulatedFrame()
+        let middle = CGPoint(x: frame.midX, y: frame.midY)
+        let pt = 1 / max(board.xScale, 0.01)                // one screen point, in board units
+        let reach = max(max(frame.width, frame.height) * 0.6, 56 * pt)
+        for i in 0..<10 {
+            let big = i % 2 == 0
+            let size = (big ? 19 : 12) * pt
+            let star = SKShapeNode(path: Self.sparklePath(size: size))
+            star.fillColor = SKColor(red: 1, green: 0.95, blue: 0.72, alpha: 1)
+            star.strokeColor = SKColor(red: 0.79, green: 0.57, blue: 0.19, alpha: 1)
+            star.lineWidth = size * 0.09
+            star.position = middle
+            star.zPosition = 10_000
+            star.setScale(0.2)
+            overlayLayer.addChild(star)
+            let angle = Double(i) / 10 * 2 * .pi + 0.35
+            let r = reach * (big ? 1 : 0.7)
+            let move = SKAction.moveBy(x: CGFloat(cos(angle)) * r, y: CGFloat(sin(angle)) * r, duration: 0.55)
+            move.timingMode = .easeOut
+            let grow = SKAction.scale(to: 1, duration: 0.12)
+            let spin = SKAction.rotate(byAngle: 2.2, duration: 0.85)
+            let fade = SKAction.sequence([.wait(forDuration: 0.4), .fadeOut(withDuration: 0.45)])
+            star.run(.sequence([.group([move, grow, spin, fade]), .removeFromParent()]))
+        }
+    }
+
+    /// The four-pointed sparkle of the gold coin, `size` across.
+    private static func sparklePath(size: CGFloat) -> CGPath {
+        let h = size / 2
+        let p = CGMutablePath()
+        p.move(to: CGPoint(x: 0, y: h))
+        p.addQuadCurve(to: CGPoint(x: h, y: 0), control: .zero)
+        p.addQuadCurve(to: CGPoint(x: 0, y: -h), control: .zero)
+        p.addQuadCurve(to: CGPoint(x: -h, y: 0), control: .zero)
+        p.addQuadCurve(to: CGPoint(x: 0, y: h), control: .zero)
+        return p
     }
 
     private func makeNode(for item: PlacedItem) -> SKNode {
@@ -131,10 +220,10 @@ final class RoomScene: SKScene {
             node.zPosition = CGFloat(a.y)                    // higher things first, as in the design
         case .rug:
             layer = rugLayer
-            node.zPosition = -CGFloat(a.z) * 100
+            node.zPosition = camera_.isMultiFloor ? camera_.depth(x: a.x, z: a.z) : -CGFloat(a.z) * 100
         case .floor:
             layer = standingLayer
-            node.zPosition = depthZ(z: a.z, x: a.x)
+            node.zPosition = camera_.depth(x: a.x, z: a.z)
         }
         layer.addChild(node)
         return node
@@ -143,6 +232,7 @@ final class RoomScene: SKScene {
     private func rebuildRoom(_ room: Room) {
         builtRoom = room
         camera_ = RoomCamera(view: Treehouse.view(for: room))
+        panX = 0
         [backgroundLayer, gridLayer, wallLayer, rugLayer, standingLayer, overlayLayer].forEach { $0.removeAllChildren() }
         itemNodes = [:]
         visitors = [:]
@@ -151,7 +241,55 @@ final class RoomScene: SKScene {
         backgroundLayer.addChild(NodeFactory.backgroundNode(camera: camera_))
         gridLayer.addChild(NodeFactory.gridLines(camera: camera_, grid: Treehouse.floorGrid(for: room),
                                                  blocked: Treehouse.blockedCells(for: room)))
+        gridLayer.addChild(spotsNode)
+        refreshSpots()
         fitBoard()
+    }
+
+    /// Draw the empty spots (terraces): glowing where the selected set fits, dim where it doesn't. A spot with a set in
+    /// it shows nothing (the selected set's own spot gets the green outline instead). `ignoring`: a set being dragged,
+    /// whose spot counts as empty until it's dropped.
+    private func refreshSpots(ignoring ignoredID: String? = nil) {
+        spotsNode.removeAllChildren()
+        let spots = camera_.spots
+        guard !spots.isEmpty, let snap = snapshot else { return }
+        let selected = snap.selectedID.flatMap { id in snap.items.first { $0.id == id } }
+        let placing = selected.flatMap { $0.surface == .floor ? $0.definition : nil }
+        for spot in spots where !GridLogic.isTaken(spot, items: snap.items, ignoring: ignoredID) {
+            let takes = placing.map { GridLogic.spotTakes($0, spot, room: snap.room) } ?? false
+            spotsNode.addChild(NodeFactory.spotNode(spot, camera: camera_, glow: takes, dim: placing != nil && !takes))
+        }
+    }
+
+    /// The empty spot under a point (board coordinates), a little generously: spots are flat on the floor.
+    private func emptySpot(at p: CGPoint) -> Int? {
+        guard let snap = snapshot else { return nil }
+        return camera_.spots.indices.first { i in
+            let spot = camera_.spots[i]
+            guard !GridLogic.isTaken(spot, items: snap.items) else { return false }
+            let q = camera_.quad(of: spot)
+            let xs = q.map(\.x), ys = q.map(\.y)
+            let box = CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
+            return box.insetBy(dx: 0, dy: -24).contains(p)
+        }
+    }
+
+    /// Tapped an empty spot: the selected set moves there if it fits; with nothing selected, the Shop opens for it.
+    private func tapSpot(_ i: Int) {
+        guard let snap = snapshot else { return }
+        let spot = camera_.spots[i]
+        if let id = snap.selectedID, let selected = snap.items.first(where: { $0.id == id }) {
+            guard selected.surface == .floor, GridLogic.spotTakes(selected.definition, spot, room: snap.room) else {
+                onSelect?(nil)
+                return
+            }
+            onMove?(selected, spot.origin(for: selected.footprint), .floor)
+            Haptics.light()
+            Sound.play("deco_place")
+            return
+        }
+        Haptics.selection()
+        onEmptySpot?(i)
     }
 
     /// Fill the view's height with the design's drawing space and centre it (wider views fill the width).
@@ -160,12 +298,21 @@ final class RoomScene: SKScene {
         let s = camera_.sceneSize
         let scale = max(size.height / s.height, size.width / s.width)
         board.setScale(scale)
-        board.position = .zero
+        if !camera_.isMultiFloor { panX = 0 }
+        panX = clampedPan(panX)
+        placeBoard()
     }
 
-    /// Further away = drawn first. Things standing at the same depth: left to right.
-    private func depthZ(z: Double, x: Double) -> CGFloat {
-        CGFloat(-z * 100 + x * 0.1)
+    /// The picture's half width in its own units (it's drawn 1194 wide), and how far the view can slide either way.
+    private func clampedPan(_ x: CGFloat) -> CGFloat {
+        guard camera_.isMultiFloor, Treehouse.terracesSlide, board.xScale > 0 else { return 0 }
+        let room = camera_.backgroundFrame.width / 2 - size.width / 2 / board.xScale
+        return min(max(x, -max(room, 0)), max(room, 0))
+    }
+
+    private func placeBoard() {
+        board.position = CGPoint(x: -panX * board.xScale, y: 0)
+        if snapshot?.selectedID != nil { updateSelectionHighlight() }      // keep ✕ / ✓ over the piece
     }
 
     // MARK: - Selection highlight
@@ -185,7 +332,8 @@ final class RoomScene: SKScene {
 
     private func showHighlight(for item: PlacedItem, valid: Bool) {
         highlightNode?.removeFromParent()
-        let node = NodeFactory.footprintHighlight(for: item, camera: camera_, valid: valid)
+        let node = camera_.spot(holding: item).map { NodeFactory.spotHighlight($0, camera: camera_, valid: valid) }
+            ?? NodeFactory.footprintHighlight(for: item, camera: camera_, valid: valid)
         overlayLayer.addChild(node)
         highlightNode = node
     }
@@ -193,17 +341,53 @@ final class RoomScene: SKScene {
     // MARK: - Touch: select & drag
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let touch = touches.first, let snap = snapshot, snap.editable else { return }
+        guard let touch = touches.first else { return }
+        // On the terraces a drag that doesn't start on a piece slides the view (decorating or not).
+        pan = camera_.isMultiFloor && Treehouse.terracesSlide ? (touch.location(in: self).x, panX) : nil
+        panMoved = false
+        tappedSpot = nil
+        guard let snap = snapshot, snap.editable else { return }
         let p = touch.location(in: board)
         guard let item = item(at: p) else {
-            onSelect?(nil)
+            tappedSpot = emptySpot(at: p)
+            tapStart = touch.location(in: self)
+            // A tap on an empty spot is handled when the finger lifts; sliding terraces only let go on a tap too.
+            if pan == nil && tappedSpot == nil { onSelect?(nil) }
             return
         }
+        pan = nil
         onSelect?(item.id)
-        drag = Drag(item: item, start: p, origin: GridPoint(col: item.col, row: item.row))
+        Haptics.selection()
+        Sound.play("ui_pop")
+        Haptics.prepare()
+        var d = Drag(item: item, start: p, origin: GridPoint(col: item.col, row: item.row))
+        if camera_.isMultiFloor {
+            let fp = item.footprint
+            let mid = camera_.floorQuad(col: item.col, row: item.row, cols: fp.cols, rows: fp.rows)
+            var c = CGPoint(x: mid.map(\.x).reduce(0, +) / 4, y: mid.map(\.y).reduce(0, +) / 4)
+            if let spot = camera_.spot(holding: item) { c = camera_.middle(of: spot) }
+            d.toFootprint = CGVector(dx: c.x - p.x, dy: c.y - p.y)
+            if item.surface == .floor {
+                d.spotChoices = camera_.spots.indices.filter {
+                    GridLogic.spotTakes(item.definition, camera_.spots[$0], room: snap.room)
+                }
+            }
+        }
+        drag = d
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if tappedSpot != nil, let touch = touches.first {        // moved off: not a tap on the spot after all
+            let p = touch.location(in: self)
+            if hypot(p.x - tapStart.x, p.y - tapStart.y) > 12 { tappedSpot = nil }
+        }
+        if let pan, let touch = touches.first {
+            if abs(touch.location(in: self).x - pan.fingerX) > 6 { panMoved = true }
+            let scale = max(board.xScale, 0.01)
+            panX = clampedPan(pan.startX - (touch.location(in: self).x - pan.fingerX) / scale)
+            placeBoard()
+            return
+        }
         guard var d = drag, let touch = touches.first, let snap = snapshot else { return }
         let p = touch.location(in: board)
         let def = d.item.definition
@@ -215,6 +399,24 @@ final class RoomScene: SKScene {
             let dc = Int(((b.x - a.x) / Treehouse.grid.g).rounded())
             let dr = Int((-(b.y - a.y) / (GameConfig.wallStep * Treehouse.furnitureScale)).rounded())
             origin = GridPoint(col: d.item.col + dc, row: d.item.row + dr)
+        } else if camera_.isMultiFloor, !d.spotChoices.isEmpty {
+            // Terraces with spots: the set jumps to the spot (it fits) nearest to where the finger carried its middle.
+            let mid = CGPoint(x: p.x + d.toFootprint.dx, y: p.y + d.toFootprint.dy)
+            let spots = camera_.spots
+            func distance(_ i: Int) -> CGFloat {
+                let m = camera_.middle(of: spots[i])
+                return hypot(m.x - mid.x, m.y - mid.y)
+            }
+            guard let nearest = d.spotChoices.min(by: { distance($0) < distance($1) }) else { return }
+            origin = spots[nearest].origin(for: d.item.footprint)
+        } else if camera_.isMultiFloor {
+            // Terraces: the piece's squares go where the finger has carried their middle, on whichever terrace
+            // that is (nothing happens over railings, steps or the trunk).
+            let mid = CGPoint(x: p.x + d.toFootprint.dx, y: p.y + d.toFootprint.dy)
+            guard let b = camera_.floorPosition(at: mid) else { return }
+            let fp = d.item.footprint
+            origin = GridPoint(col: Int((b.col - Double(fp.cols) / 2).rounded()),
+                               row: Int((b.row - Double(fp.rows) / 2).rounded()))
         } else {
             // On the floor: move by however many squares the finger moved (works even when
             // you grabbed the top of a tall bookcase).
@@ -224,11 +426,26 @@ final class RoomScene: SKScene {
         }
         origin = GridLogic.clamp(origin, size: def.footprint, grid: GridLogic.grid(of: surface, in: snap.room))
         guard origin != d.origin || !d.moved else { return }
-        if !d.moved { onSelectionAnchor?(nil) }
+        if !d.moved {
+            onSelectionAnchor?(nil)
+            if !d.spotChoices.isEmpty { refreshSpots(ignoring: d.item.id) }    // its own spot is free while it moves
+        }
+        let firstMove = !d.moved, wasValid = d.valid
         d.moved = true
         d.origin = origin
         d.valid = GridLogic.canPlace(def, at: origin, on: surface, room: snap.room, items: snap.items, ignoring: d.item.id)
         drag = d
+        // Lifted, then a tick per new square; a warning only as it turns red, not on every red square.
+        if firstMove {
+            Haptics.light()
+            Sound.play("deco_lift")
+        } else if wasValid && !d.valid {
+            Haptics.warning()
+            Sound.play("deco_blocked")
+        } else {
+            Haptics.selection()
+            Sound.play("deco_tick")
+        }
 
         // Redraw the piece at the preview spot.
         var preview = d.item
@@ -242,6 +459,15 @@ final class RoomScene: SKScene {
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if pan != nil || tappedSpot != nil {
+            let sliding = pan != nil
+            pan = nil
+            if !panMoved, snapshot?.editable == true {                       // a tap on empty floor, or an empty spot
+                if let i = tappedSpot { tapSpot(i) } else if sliding { onSelect?(nil) }
+            }
+            tappedSpot = nil
+            return
+        }
         guard let d = drag else { return }
         drag = nil
         let changed = d.origin != GridPoint(col: d.item.col, row: d.item.row)
@@ -251,9 +477,14 @@ final class RoomScene: SKScene {
             placed.col = d.origin.col
             placed.row = d.origin.row
             onMove?(d.item, d.origin, d.item.surface)   // the store's update arrives right after and matches
+            Haptics.light()
+            Sound.play("deco_place")
+        } else if d.moved {
+            Sound.play("deco_return")
         }
         itemNodes[d.item.id] = (placed, makeNode(for: placed))
         updateSelectionHighlight()
+        if !d.spotChoices.isEmpty { refreshSpots() }
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -319,14 +550,14 @@ final class RoomScene: SKScene {
             sinceWalkCheck = 0
             replanBlockedWalks()
         }
-        let k0 = camera_.k(0)
+        let base = camera_.referenceUnitsPerMetre
         for node in visitors.values {
             node.step(dt: CGFloat(dt)) { [unowned self] in self.randomPath(from: node.floor) }
             // Position, size and draw order all follow the player's spot on the floor.
             let x = camera_.floorX(col: Double(node.floor.x)), z = camera_.floorZ(row: Double(node.floor.y))
             node.position = camera_.point(x: x, z: z)
-            node.setScale(CGFloat(camera_.k(z) / k0))
-            node.zPosition = depthZ(z: z, x: x)
+            node.setScale(camera_.unitsPerMetre(atX: x, z: z) / base)
+            node.zPosition = camera_.depth(x: x, z: z)
         }
     }
 
@@ -349,12 +580,14 @@ final class RoomScene: SKScene {
     private func offScreenCells(in grid: GridSize) -> Set<GridPoint> {
         let scale = board.xScale
         guard size.width > 0, scale > 0 else { return [] }
-        let halfVisible = size.width / 2 / scale            // board units either side of the middle
+        // Board units either side of the middle. On the terraces too (where the view slides), people stay in the strip
+        // the phone shows before sliding, so nobody is ever cut off at the edge of the first view.
+        let halfVisible = size.width / 2 / scale
         var cells = Set<GridPoint>()
         for r in 0..<grid.rows {
             for c in 0..<grid.cols {
                 let x = camera_.floorX(col: Double(c) + 0.5), z = camera_.floorZ(row: Double(r) + 0.5)
-                let reach = CGFloat(NodeFactory.avatarHalfReach) * camera_.unitsPerMetre(atZ: z) + 6
+                let reach = CGFloat(NodeFactory.avatarHalfReach) * camera_.unitsPerMetre(atX: x, z: z) + 6
                 if abs(camera_.point(x: x, z: z).x) + reach > halfVisible {
                     cells.insert(GridPoint(col: c, row: r))
                 }
@@ -402,7 +635,7 @@ final class RoomScene: SKScene {
             for (dc, dr) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
                 let n = GridPoint(col: c.col + dc, row: c.row + dr)
                 guard n.col >= 0, n.row >= 0, n.col < grid.cols, n.row < grid.rows,
-                      n != start, cameFrom[n] == nil, !blocked.contains(n) else { continue }
+                      n != start, cameFrom[n] == nil, !blocked.contains(n), camera_.sameFloor(c, n) else { continue }
                 cameFrom[n] = c
                 queue.append(n)
             }

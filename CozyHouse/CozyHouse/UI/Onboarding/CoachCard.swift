@@ -1,14 +1,16 @@
 import SwiftUI
 import UIKit
 
-/// The first-steps guide: a small card that walks a new player through three steps in their treehouse
-/// (Shannon, 14 Nov), each with the thing to tap spotlit (see Spotlight.swift and HouseView.coach):
+/// The first-steps guide: a small card that walks a new player through three steps in their treehouse, each with
+/// the thing to tap spotlit (see Spotlight.swift and HouseView.coach). Since 16 Nov (Shannon) a new player starts
+/// inside their own room, already furnished with the starter layout; the guide waits for a first tap on the screen
+/// (coach step 0), then:
 ///
-///     1  Make it yours                    tap your room on the tree → Decorate → move a starter piece → ✓ (+20 coins)
-///     2  Pick something new at the Store  the Store tab → tap a piece → it's tried in your room → ✓ buys it
-///     3  Shared spaces are for everyone   back to the tree → the big deck (anyone can decorate it)
+///     1  Make it yours                    the Shop → tap a piece → it's tried in your room → ✓ buys it (+20 coins)
+///     2  Shared spaces are for everyone   back to the tree → the big deck (anyone can decorate it)
+///     3  You can decorate here too!       "Got it" closes the guide
 ///
-/// Then a last card ("Got it") closes the guide. Inviting friends is on the empty rooms' "Invite a friend" pills.
+/// `step` here is the card's position, 0-2. Inviting friends is on the empty rooms' "Invite a friend" pills.
 /// Where the guide is up to is kept in HouseStore.coachStep (saved on the phone, per treehouse).
 struct CoachCard: View {
     let step: Int
@@ -27,7 +29,7 @@ struct CoachCard: View {
                         .fill(Color(hex: i < step ? "#7FA36B" : (i == step ? "#E9763D" : "#E8DCC8")))
                         .frame(width: 22, height: 6)
                 }
-                Text(step < 3 ? "STEP \(step + 1) OF 3" : "ALL DONE")
+                Text("STEP \(min(step, 2) + 1) OF 3")
                     .font(.system(size: 10.5, weight: .heavy, design: .rounded)).kerning(0.8)
                     .foregroundStyle(Color(hex: "#8A6A4E"))
             }
@@ -53,7 +55,8 @@ struct CoachCard: View {
         }
         .foregroundStyle(ink)
         .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 13)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        // as wide as its words need, no wider (Shannon, 16 Nov: a short step shouldn't have a long box)
+        .frame(maxWidth: 320, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 20).fill(Color(hex: "#FFF8EC")).shadow(color: Color(hex: "#5A3D29").opacity(0.25), radius: 0, y: 4))
         .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(Color(hex: "#5A3D29"), lineWidth: 2.5))
         .accessibilityElement(children: .combine)
@@ -101,6 +104,8 @@ struct InviteSheet: View {
 
                 Button {
                     UIPasteboard.general.string = house.id
+                    Haptics.light()
+                    Sound.play("ui_copy")
                     store.status = "Code \(house.id) copied. Send it to a friend!"
                     onCopied()
                 } label: {

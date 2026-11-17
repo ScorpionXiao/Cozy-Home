@@ -12,6 +12,14 @@ import CoreGraphics
 ///   c2bg_<room>               one finished picture per room (see `views`)
 ///   c2_* / c2s_*              furniture and characters (see `pieces` and `looks`)
 ///   c2bg_kind_* / c2s_kind_*  the "kinds of space" sold in the Store (not used yet)
+///   c2bg_deck_plaza           the big deck since 16 Nov (Shannon's pick, the "Village plaza"; the campfire circle,
+///                             c2bg_deck_campfire, felt small). Its camera in the JSON (views.deck) was fitted here,
+///                             not exported: the horizon (cy) from 35 plank seams (2.8 px rms), the grid's back edge
+///                             at the trunk's base and its front edge just behind the front lanterns, u kept at the
+///                             bedrooms' 268.6 so people and furniture are bedroom-sized, which gives cam 9.618 and
+///                             camY 9.073 (a higher camera than the other rooms, like the café mockups). Blocked: the
+///                             front corners by the lanterns and flower boxes. Bark matched to c2bg_in_deck.
+///                             Source: ios-dev-class-final/assets/raw/big-deck/village-plaza-bark.png.
 struct TreeCatalog: Decodable {
     struct Grid: Decodable {
         let x0: Double          // left edge of the floor, metres (camera at x = 0)
@@ -36,6 +44,55 @@ struct TreeCatalog: Decodable {
         let cam: Double
         let camY: Double
         let blocked: [String]   // "col,row" squares nothing can stand on (the café counter)
+        /// A room with several floors at different heights (the split-level terraces, Shannon 16 Nov). Each floor is a
+        /// block of the room's grid (c0, r0, cols, rows) with its own camera, because each terrace in the picture has its
+        /// own perspective. Squares of the grid that aren't real floor are in `blocked`. nil = one floor (every other room).
+        var floors: [Floor]? = nil
+        /// Grid size a NEW room with this picture gets (Firestore fixes a room's grid when it's made). nil = the catalog's.
+        var cols: Int? = nil
+        var rows: Int? = nil
+        /// Fixed places for group sets (the terraces, Shannon 16 Nov: "pick spots only, so that it removes the layout
+        /// worry"). When a room has spots, a floor piece can only stand in a free spot it fits, centred in it.
+        var spots: [Spot]? = nil
+
+        /// A spot: a block of squares (front-left square c, r; cols across, rows deep) holding one set.
+        struct Spot: Decodable, Equatable {
+            let c: Int
+            let r: Int
+            let cols: Int
+            let rows: Int
+
+            func fits(_ size: GridSize) -> Bool { size.cols <= cols && size.rows <= rows }
+
+            /// Where a piece of this size stands in the spot: its front-left square (as near the middle as whole
+            /// squares allow; it's drawn exactly in the middle, see RoomCamera.anchor).
+            func origin(for size: GridSize) -> GridPoint {
+                GridPoint(col: c + (cols - size.cols) / 2, row: r + (rows - size.rows) / 2)
+            }
+
+            func contains(_ p: GridPoint) -> Bool { p.col >= c && p.col < c + cols && p.row >= r && p.row < r + rows }
+        }
+
+        /// One floor of a multi-floor room: its block of squares, where its squares start in its own metres (x0 across
+        /// from its camera's middle, z0 from its front), and its camera (same formulas as the room's).
+        struct Floor: Decodable {
+            let name: String
+            let c0: Int
+            let r0: Int
+            let cols: Int
+            let rows: Int
+            let x0: Double
+            let z0: Double
+            let cx: Double
+            let cy: Double
+            let u: Double
+            let cam: Double
+            let camY: Double
+
+            func contains(col: Int, row: Int) -> Bool {
+                col >= c0 && col < c0 + cols && row >= r0 && row < r0 + rows
+            }
+        }
     }
 
     struct RoomInfo: Decodable {
@@ -50,6 +107,12 @@ struct TreeCatalog: Decodable {
         let p: [Double]         // name plaque
         let s: [[Double]]       // where people stand
         let k: Double           // size of the people standing there
+        /// How wide a bought space's outside is drawn on this deck, in tree pixels (nil: 440 x k, the old tree's).
+        /// The forest clearing's decks are small and close together, so their spaces are drawn smaller.
+        var o: Double? = nil
+        /// Player spots on a tree with bare branches (`Tree.bare`): the x of the trunk's edge next to this spot, in
+        /// tree pixels. A hanging space's branch arm grows out of the trunk there, at whatever height its rope needs.
+        var t: Double? = nil
     }
 
     struct Tree: Decodable {
@@ -57,6 +120,10 @@ struct TreeCatalog: Decodable {
         let w: Double
         let h: Double
         let spots: [String: Spot]
+        /// The tree paints only bare branch tips at the player spots (Shannon, 17 Nov: ChatGPT's "swappable
+        /// supports"): every player spot then shows a support picture chosen by the space's kind. See
+        /// HouseOverviewView.support(...). nil/false = the player decks are painted into the tree (older trees).
+        var bare: Bool? = nil
     }
 
     struct Look: Decodable {
@@ -96,6 +163,10 @@ struct TreeCatalog: Decodable {
     let views: [String: View]
     let rooms: [RoomInfo]
     let tree: Tree
+    /// The home screen's tree since 16 Nov (Shannon picked "Forest clearing" from ChatGPT's calmer redesigns): one
+    /// screen, 1024 x 1536, filling the phone's height (the sides are cropped; every room is inside the middle 69%).
+    /// nil = the tall scrolling `tree`. Onboarding keeps using `tree`, whose crops are measured on that picture.
+    var home: Tree? = nil
     let looks: [Look]
     let startCoins: Int
     let pieces: [String: Piece]
@@ -150,7 +221,50 @@ enum Treehouse {
         let outside: String     // picture of its outside (Store card, tree)
         let inside: String      // room picture ("" = the room's own picture)
         var bagKey: String { "k_" + id }
+
+        /// What holds it up on the tree (Shannon, 17 Nov): its own round deck, a branch log, or a rope from a branch.
+        /// Its outside picture already includes its deck or log; a hanging one needs a branch arm to hang from.
+        enum Support { case deck, log, hanging }
+
+        /// Where people stand on its outside picture (fractions of the picture, feet): at the door, on the floor just
+        /// behind the front railing, so they're inside the railing (Shannon, 17 Nov: not outside it). Two places.
+        var stand: [CGPoint] {
+            switch id {
+            case "pod": return [CGPoint(x: 0.30, y: 0.76), CGPoint(x: 0.62, y: 0.76)]
+            case "cottage": return [CGPoint(x: 0.62, y: 0.75), CGPoint(x: 0.32, y: 0.75)]
+            case "basket": return [CGPoint(x: 0.50, y: 0.71), CGPoint(x: 0.34, y: 0.71)]
+            case "acorn": return [CGPoint(x: 0.33, y: 0.79), CGPoint(x: 0.68, y: 0.79)]
+            case "patchwork": return [CGPoint(x: 0.44, y: 0.71), CGPoint(x: 0.62, y: 0.71)]
+            case "rainy": return [CGPoint(x: 0.26, y: 0.78), CGPoint(x: 0.60, y: 0.78)]
+            case "mushroom": return [CGPoint(x: 0.38, y: 0.84), CGPoint(x: 0.62, y: 0.84)]
+            case "lantern": return [CGPoint(x: 0.50, y: 0.86), CGPoint(x: 0.27, y: 0.86)]
+            case "windmill": return [CGPoint(x: 0.40, y: 0.78), CGPoint(x: 0.68, y: 0.78)]
+            case "snail": return [CGPoint(x: 0.62, y: 0.79), CGPoint(x: 0.36, y: 0.79)]
+            case "star": return [CGPoint(x: 0.25, y: 0.79), CGPoint(x: 0.62, y: 0.79)]
+            case "boat": return [CGPoint(x: 0.36, y: 0.78), CGPoint(x: 0.60, y: 0.78)]
+            default: return [CGPoint(x: 0.40, y: 0.78), CGPoint(x: 0.62, y: 0.78)]
+            }
+        }
+
+        var support: Support {
+            switch id {
+            case "rainy", "mushroom": return .log
+            case "basket", "lantern", "boat": return .hanging
+            default: return .deck
+            }
+        }
     }
+
+    /// Support pictures for trees with bare branches (Assets.xcassets/Treehouse): a new player's plain round deck, the
+    /// branch arm a hanging space hangs from (drawn growing to the right; mirrored on the left of the trunk), and a
+    /// little leaf cluster drawn over each join so it looks grown. `hangArm` lists, as fractions of that picture,
+    /// where the arm starts (on the branch tip) and the point the rope hangs from.
+    static let starterDeckPicture = "c2s_support_deck"
+    /// Where people stand on the starter deck: on its floor, behind the front railing.
+    static let starterDeckStand = [CGPoint(x: 0.40, y: 0.47), CGPoint(x: 0.62, y: 0.47)]
+    static let hangArmPicture = "c2s_support_hang"
+    static let joinLeavesPicture = "c2s_support_leaves"
+    static let hangArm = (start: CGPoint(x: 0.087, y: 0.949), hook: CGPoint(x: 0.878, y: 0.287))
 
     static let kinds: [Kind] = [
         // The three rooms painted on the original tree. Since 14 Nov (Shannon) every player starts on a bare deck
@@ -193,8 +307,9 @@ enum Treehouse {
     /// upgrade. Everything can still be moved, swapped or put away. (piece, col, row, on the trunk?) on the 7 x 8 grid;
     /// checked by ios-dev-class-final/tools/make_room_layout_options.py (HANGOUT 'back_left'): no overlaps, nothing
     /// cut off on screen.
+    /// No bed (Shannon, 16 Nov): buying one is the guide's first step, so the Shop has a purpose from the start. Its
+    /// corner, back left by the railing, is left empty, and the first bed you try goes there (`starterBedSpot`).
     static let starterRoom: [(piece: String, col: Int, row: Int, wall: Bool)] = [
-        ("st_bed_coral", 0, 5, false),       // the coral bed, back left by the railing
         ("st_lamp_ochre", 6, 6, false),      // a warm lamp, back right
         ("st_rug_woven", 2, 1, false),       // a woven rug in front
         ("coffeetable", 3, 2, false),        // a low table on it
@@ -203,6 +318,15 @@ enum Treehouse {
         ("st_pothos", 6, 3, false),          // a plant on a stand
         ("shelf", 3, 10, true),              // a little shelf on the trunk
     ]
+
+    /// Where the starter room's bed would be (the coral bed stood here until 16 Nov): a bed tried on in a bare deck goes
+    /// here when it fits.
+    static let starterBedSpot = GridPoint(col: 0, row: 5)
+
+    /// Is this piece sold in the Shop's Beds aisle?
+    static func isBed(_ pieceID: String) -> Bool {
+        catalog.aisles.contains { $0.name == "Beds" && $0.pieces.contains(pieceID) }
+    }
 
     /// starterRoom as Firestore item fields.
     static var starterRoomItems: [[String: Any]] {
@@ -251,8 +375,35 @@ enum Treehouse {
 
     /// The catalog's room entry for a view: its tree spot id ("home1", "deck"...) and label.
     static func roomInfo(forView view: String) -> TreeCatalog.RoomInfo? {
-        catalog.rooms.first { $0.view == view }
+        let view = viewAliases[view] ?? view
+        return catalog.rooms.first { $0.view == view }
     }
+
+    /// Other pictures of a catalog room: the split-level terraces are the big deck (its tree spot, label and chores).
+    static let viewAliases = ["terraces": "deck"]
+
+    /// The big deck as split-level terraces (Shannon, 16 Nov): treehouses made since then. Older ones keep the plaza,
+    /// because a room's grid size can't change once it's made (firestore.rules) and the terraces need 30 x 16 squares.
+    static let terracesView = "terraces"
+
+    /// Can you slide the terraces sideways to see the whole picture? Off since Shannon asked (16 Nov) that furniture is
+    /// never cut off at the screen's edges: every spot is in the normal view now, so sliding would only cut sets off.
+    static let terracesSlide = false
+
+    /// Is this room the terraces? Its Shop sells only the group sets, and they're sold only here.
+    static func isTerraces(_ room: Room) -> Bool { viewID(for: room) == terracesView }
+
+    /// Shop aisles only the terraces sell (and only they sell): ready-made group sets, drawn for the terraces' view.
+    /// Two kinds (Shannon, 16 Nov): big ready-made group sets, which stand only in the terraces' spots, and little
+    /// things (plants, bean bags, an arcade game...) for the free squares around them.
+    static let groupSetsAisle = "Group sets"
+    static let littleThingsAisle = "Little things"
+    static let terracesAisles: Set<String> = [groupSetsAisle, littleThingsAisle]
+    static let groupSetIDs: Set<String> = Set(catalog.aisles.filter { $0.name == groupSetsAisle }.flatMap(\.pieces))
+    static let terracesPieceIDs: Set<String> = Set(catalog.aisles.filter { terracesAisles.contains($0.name) }.flatMap(\.pieces))
+
+    /// Can this piece go in this room? Group sets only on the terraces; on the terraces, only group sets.
+    static func fits(_ pieceID: String, in room: Room) -> Bool { terracesPieceIDs.contains(pieceID) == isTerraces(room) }
 
     static func blockedCells(for room: Room) -> Set<GridPoint> {
         Set(view(for: room).blocked.compactMap { key in
@@ -273,6 +424,8 @@ enum Treehouse {
 
     /// The tree before anyone has built anything (Assets.xcassets/Treehouse).
     static let decksTreePicture = "c2bg_tree_decks"
+    /// The tree the home screen shows (the forest clearing if the catalog has it).
+    static var homeTree: TreeCatalog.Tree { catalog.home ?? catalog.tree }
     static let emptyTreePicture = "c2bg_tree_empty"
 
     /// Where each of those rooms is painted, by tree spot: [left, top, right, bottom] in the tree
@@ -306,7 +459,28 @@ enum Treehouse {
 
     /// The design's starting furniture for a room picture, as Firestore item fields.
     /// Positions in metres are turned into squares with the formulas from TreehouseV3/README.md.
+    /// The big deck's starting furniture (Shannon, 16 Nov): deliberately plain, so the group wants to make it nicer
+    /// with the community pieces from the Shop (the long sofa, bean bags, picnic table, campfire...). A straw mat
+    /// with a crate table, a plain bench behind it, and two stools and a crate seat around it (the lantern posts came
+    /// out on 16 Nov: Shannon didn't like them): all humble unpainted wood (the "pl_" pieces, drawn for this). Anyone can move, swap or put away
+    /// any of it. (piece, col, row) on the 7 x 8 grid, row 0 at the front; replaces the catalog's old "deck" starters.
+    /// Only new treehouses get it.
+    static let bigDeckStarter: [(piece: String, col: Int, row: Int, flip: Bool)] = [
+        ("pl_mat", 1, 3, false),            // 4 x 2
+        ("pl_crate_table", 2, 4, false),    // on the back half of the mat
+        ("pl_bench", 2, 5, false),          // 3 x 1, behind the table
+        ("pl_stool", 1, 4, false), ("pl_stool", 4, 4, false),
+        ("pl_crate_seat", 2, 3, false),     // in front
+    ]
+
     static func starterItems(forView view: String) -> [[String: Any]] {
+        // The terraces start empty (Shannon, 16 Nov): the group decorates them however they like.
+        if view == terracesView { return [] }
+        if view == "deck" {
+            return bigDeckStarter.filter { ItemCatalog.item($0.piece) != nil }.map {
+                ["type": $0.piece, "surface": Surface.floor.rawValue, "col": $0.col, "row": $0.row, "rotation": $0.flip ? 1 : 0]
+            }
+        }
         guard let info = roomInfo(forView: view), let list = catalog.starters[info.id] else { return [] }
         return list.compactMap { s -> [String: Any]? in
             guard let p = catalog.pieces[s.piece] else { return nil }
