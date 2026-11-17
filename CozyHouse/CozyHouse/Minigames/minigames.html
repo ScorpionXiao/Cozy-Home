@@ -158,7 +158,7 @@ const ROOMS={
 /* ---------- the games ---------- */
 const GAMES=[];const def=g=>{GAMES.push(g);return g;};
 
-def({id:'mop',short:'Drag the mop over the dirt',room:'deck',name:'Mop the deck',reward:15,mech:'Drag',time:'~20 s',hint:'Drag the mop to clean the floor',todo:'Mopping needs doing',doneSt:'The deck is sparkling',doneTitle:'thanks for mopping the deck!',notif:['Cleanup time!','The big deck could use a mop'],label:p=>Math.round(p*100)+'% clean',
+def({id:'mop',short:'Drag the mop over the dirt',room:'deck',name:'Mop the deck',reward:55,mech:'Drag',time:'~20 s',hint:'Drag the mop to clean the floor',todo:'Mopping needs doing',doneSt:'The deck is sparkling',doneTitle:'thanks for mopping the deck!',notif:['Cleanup time!','The big deck could use a mop'],label:p=>Math.round(p*100)+'% clean',
  furn:[['c2s_sofa_teal',14,486,170]],prop:{x:258,y:536,w:84,art:()=>ART.mopProp},
  info:{what:'Drag the mop over the planks. Mud, boot prints and stray leaves come off wherever it passes, and the clean, wet strokes stay on the floor.',end:'Mop the floor you can see. Once nearly all of it is clean, the last bits wipe themselves and the shine covers the whole deck.',done:'“thanks for mopping the deck!” and +15 coins. Back in the room the mop and bucket are gone, and the status reads “The deck is sparkling”.',grow:'Muddier after a rainy day, or a friend\'s muddy boot prints left as a trace of their visit.'},
  start(stage,api){
@@ -198,7 +198,7 @@ def({id:'mop',short:'Drag the mop over the dirt',room:'deck',name:'Mop the deck'
   return {};
  }});
 
-def({id:'leaves',short:'Slide the basket to catch falling leaves',room:'deck',name:'Catch the falling leaves',reward:12,mech:'Move',time:'~25 s',hint:'Slide the basket to catch the leaves',todo:'Leaves are falling',doneSt:'Every leaf is in the basket',doneTitle:'the basket is full of leaves!',notif:['Leaves are falling!','Catch them on the big deck'],label:p=>Math.round(p*12)+' / 12 leaves',
+def({id:'leaves',short:'Slide the basket to catch falling leaves',room:'deck',name:'Catch the falling leaves',reward:55,mech:'Move',time:'~25 s',hint:'Slide the basket to catch the leaves',todo:'Leaves are falling',doneSt:'Every leaf is in the basket',doneTitle:'the basket is full of leaves!',notif:['Leaves are falling!','Catch them on the big deck'],label:p=>Math.round(p*12)+' / 12 leaves',
  furn:[['c2s_sofa_teal',14,486,170]],prop:{x:226,y:584,w:120,art:()=>ART.leavesProp},
  info:{what:'Leaves drift down from the big deck\'s tree. Slide the basket left and right to catch them. Glowing yellow leaves count double. While this chore is waiting, fallen leaves lie on the deck; once it\'s done the deck is swept clean.',end:'12 leaves in the basket. Missed leaves just land on the deck, so you can\'t lose.',done:'“the basket is full of leaves!” and +12 coins. The basket in the room is full.',grow:'Change it with the seasons: blossoms in spring, snowflakes in winter. Leaf colours could follow the tree\'s level.'},
  start(stage,api){
@@ -227,7 +227,7 @@ def({id:'leaves',short:'Slide the basket to catch falling leaves',room:'deck',na
   return {stop(){cancelAnimationFrame(raf);}};
  }});
 
-def({id:'lights',short:'Repeat the pattern the lights blink',room:'deck',name:'Fix the fairy lights',reward:20,mech:'Memory',time:'~40 s',hint:'Watch the lights…',todo:'The fairy lights went out',doneSt:'The lights are back on',doneTitle:'the deck is glowing again!',notif:['The lights went out!','Fix the fairy lights on the deck'],label:()=>'Round 1 of 3',
+def({id:'lights',short:'Repeat the pattern the lights blink',room:'deck',name:'Fix the fairy lights',reward:65,mech:'Memory',time:'~40 s',hint:'Watch the lights…',todo:'The fairy lights went out',doneSt:'The lights are back on',doneTitle:'the deck is glowing again!',notif:['The lights went out!','Fix the fairy lights on the deck'],label:()=>'Round 1 of 3',
  furn:[['c2s_sofa_teal',14,486,170]],prop:{x:230,y:592,w:118,art:()=>ART.lightsProp},
  info:{what:'The lights blink a pattern, and you tap the bulbs in the same order. Each round adds one more light: 3, then 4, then 5. Each bulb plays its own soft note, which helps you remember.',end:'Get through all three rounds. A wrong tap just plays the pattern again; nothing is lost.',done:'The whole string glows and twinkles: “the deck is glowing again!” and +20 coins.',grow:'Once fixed, the lights stay on in the evening on the tree overview, so friends see it too. Needs a sound on/off switch.'},
  start(stage,api){
@@ -258,7 +258,7 @@ def({id:'lights',short:'Repeat the pattern the lights blink',room:'deck',name:'F
   return {stop(){T.forEach(clearTimeout);}};
  }});
 
-def({id:'bed',short:'Pull up the quilt, fluff the pillow, put the bunny back',room:'pod',name:'Make the bed',reward:10,mech:'Drag + tap',time:'~20 s',hint:'Pull the quilt up to the pillow',todo:'Your bed is unmade',doneSt:'Bed made, nice and cozy',doneTitle:'cozy! your bed is made.',notif:['Rise and shine!','Your bed could use making'],label:()=>'Step 1 of 3',
+def({id:'bed',short:'Pull up the quilt, fluff the pillow, put the bunny back',room:'pod',name:'Make the bed',reward:50,mech:'Drag + tap',time:'~20 s',hint:'Pull the quilt up to the pillow',todo:'Your bed is unmade',doneSt:'Bed made, nice and cozy',doneTitle:'cozy! your bed is made.',notif:['Rise and shine!','Your bed could use making'],label:()=>'Step 1 of 3',
  furn:[['c2s_monstera',272,420,92]],prop:{x:22,y:446,w:182,art:ART.bedProp},after:ART.bedMade,
  info:{what:'Three quick steps: drag the quilt up to the pillow, tap the pillow three times to fluff it, then drag the bunny plush back onto the bed.',end:'All three steps done. Each one is shown in the hint and the step counter.',done:'“cozy! your bed is made.” and +10 coins. In the room the bed now looks made, with the bunny by the pillow.',grow:'Works with whichever bed you own (single, bunk, double). Later, a friend could leave a note on your pillow as a trace.'},
  start(stage,api){
@@ -292,7 +292,7 @@ def({id:'bed',short:'Pull up the quilt, fluff the pillow, put the bunny back',ro
   prog();return {};
  }});
 
-def({id:'plant',short:'Hold the watering can over the plant',room:'pod',name:'Water the plant',reward:10,mech:'Hold',time:'~15 s',hint:'Hold the spout above the plant',todo:'Your plant looks thirsty',doneSt:'Plant is watered',doneTitle:'looking lively again!',notif:['Thirsty plant!','Your monstera could use water'],label:p=>Math.round(p*100)+'% watered',
+def({id:'plant',short:'Hold the watering can over the plant',room:'pod',name:'Water the plant',reward:50,mech:'Hold',time:'~15 s',hint:'Hold the spout above the plant',todo:'Your plant looks thirsty',doneSt:'Plant is watered',doneTitle:'looking lively again!',notif:['Thirsty plant!','Your monstera could use water'],label:p=>Math.round(p*100)+'% watered',
  furn:[['c2s_bed_coral',12,488,200]],prop:{x:256,y:428,w:104,by:34,art:()=>miniPlant(false)},after:()=>miniPlant(true),
  info:{what:'Move the watering can over the plant and hold to pour. The leaves lift and turn green again as the gauge fills.',end:'The gauge reaches 100%. Pouring next to the plant just splashes the floor, with no penalty.',done:'“looking lively again!” and +10 coins. In the room the plant stands up straight and green.',grow:'Help a friend: the same game in a friend\'s room, “Water Jo\'s plant while Jo is away”. You get the coins, and Jo comes back to a perky plant and a note saying you did it.'},
  start(stage,api){
@@ -320,7 +320,7 @@ def({id:'plant',short:'Hold the watering can over the plant',room:'pod',name:'Wa
   return {stop(){cancelAnimationFrame(raf);}};
  }});
 
-def({id:'laundry',short:'Swipe to fold each shirt',room:'pod',name:'Fold the laundry',reward:12,mech:'Swipe',time:'~30 s',hint:'Swipe right to fold the sleeve in',todo:'Clean laundry to fold',doneSt:'Laundry folded',doneTitle:'neat stack! laundry\'s done.',notif:['Laundry\'s dry!','Fold it in your peach pod'],label:()=>'0 / 3 folded',
+def({id:'laundry',short:'Swipe to fold each shirt',room:'pod',name:'Fold the laundry',reward:55,mech:'Swipe',time:'~30 s',hint:'Swipe right to fold the sleeve in',todo:'Clean laundry to fold',doneSt:'Laundry folded',doneTitle:'neat stack! laundry\'s done.',notif:['Laundry\'s dry!','Fold it in your peach pod'],label:()=>'0 / 3 folded',
  furn:[['c2s_bed_coral',12,488,200],['c2s_monstera',272,420,92]],prop:{x:244,y:612,w:100,art:()=>ART.laundryProp},
  info:{what:'Swipe the way the arrow points to fold: left sleeve in, right sleeve in, then fold the shirt in half. Folded shirts stack up in the corner.',end:'Three shirts folded. A swipe the wrong way just wiggles the arrow.',done:'“neat stack! laundry\'s done.” and +12 coins. The laundry basket in the room is empty.',grow:'A bonus round of matching sock pairs. Folded clothes could fill a wardrobe you decorate.'},
  start(stage,api){
@@ -349,7 +349,7 @@ def({id:'laundry',short:'Swipe to fold each shirt',room:'pod',name:'Fold the lau
   return {};
  }});
 
-def({id:'dishes',short:'Scrub the smudges off each dish',room:'cafe',name:'Wash the dishes',reward:15,mech:'Scrub',time:'~35 s',hint:'Scrub the plate until it shines',todo:'Dishes in the sink',doneSt:'Dishes done',doneTitle:'squeaky clean!',notif:['Dishes are piling up','Give the café a hand'],label:()=>'0 / 3 clean',
+def({id:'dishes',short:'Scrub the smudges off each dish',room:'cafe',name:'Wash the dishes',reward:60,mech:'Scrub',time:'~35 s',hint:'Scrub the plate until it shines',todo:'Dishes in the sink',doneSt:'Dishes done',doneTitle:'squeaky clean!',notif:['Dishes are piling up','Give the café a hand'],label:()=>'0 / 3 clean',
  furn:[['c2s_cafetable',206,566,140],['c2s_chair_cafe',150,602,74]],prop:{x:226,y:520,w:98,art:()=>ART.dishesProp},
  info:{what:'Scrub each dish with the sponge until the smudges are gone, with bubbles as you go. Clean dishes hop onto the drying rack and the next one comes up.',end:'The plate, the mug and the bowl are all clean.',done:'“squeaky clean!” and +15 coins. The café table is clear.',grow:'The dishes could come from what friends “had” at the café, which is another trace. A café upgrade could add a dishwasher later.'},
  start(stage,api){
@@ -385,7 +385,7 @@ def({id:'dishes',short:'Scrub the smudges off each dish',room:'cafe',name:'Wash 
   load();prog();return {};
  }});
 
-def({id:'order',short:"Tap the ingredients in the ticket's order",room:'cafe',name:"Make Lisa's usual",reward:20,mech:'Recipe',time:'~25 s',hint:"Follow Lisa's ticket: espresso first",todo:'Lisa left an order',doneSt:"Lisa's drink is on the table",doneTitle:"lisa's usual is on the table!",notif:['Lisa left an order','Make the usual at the café'],label:()=>'Step 1 of 4',
+def({id:'order',short:"Tap the ingredients in the ticket's order",room:'cafe',name:"Make Lisa's usual",reward:65,mech:'Recipe',time:'~25 s',hint:"Follow Lisa's ticket: espresso first",todo:'Lisa left an order',doneSt:"Lisa's drink is on the table",doneTitle:"lisa's usual is on the table!",notif:['Lisa left an order','Make the usual at the café'],label:()=>'Step 1 of 4',
  furn:[['c2s_cafetable',22,576,140]],prop:{x:56,y:514,w:70,art:()=>ART.ticketProp},after:()=>ART.latteProp,
  info:{what:'Lisa left an order ticket. Tap the ingredients in the order on the ticket (espresso, oat milk, honey, cinnamon) and the drink builds up in the glass. Then ring the bell to serve.',end:'The drink is served. Tapping the wrong ingredient only shakes it and points at the ticket.',done:'“lisa\'s usual is on the table!” and +20 coins. The latte waits on the café table with a little heart note, and Lisa finds it on their next visit.',grow:'Every friend sets their own usual. The ticket is something they left for you, so it\'s a two-way trace: they asked, you made it.'},
  start(stage,api){
@@ -432,7 +432,7 @@ def({id:'order',short:"Tap the ingredients in the ticket's order",room:'cafe',na
   mark();prog();return {stop(){T.forEach(clearTimeout);}};
  }});
 
-def({id:'books',short:'Drag each book into its gap on the shelf',room:'nook',name:'Put the books back',reward:12,mech:'Drag & match',time:'~25 s',hint:'Drag each book into its gap on the shelf',todo:'Books left on the floor',doneSt:'The shelf is tidy',doneTitle:'the shelf is tidy again!',notif:['Books on the floor','Tidy up the reading nook'],label:()=>'0 / 5 shelved',
+def({id:'books',short:'Drag each book into its gap on the shelf',room:'nook',name:'Put the books back',reward:60,mech:'Drag & match',time:'~25 s',hint:'Drag each book into its gap on the shelf',todo:'Books left on the floor',doneSt:'The shelf is tidy',doneTitle:'the shelf is tidy again!',notif:['Books on the floor','Tidy up the reading nook'],label:()=>'0 / 5 shelved',
  furn:[['c2s_armchair_sage',12,498,150],['c2s_bookshelf',214,440,150]],prop:{x:146,y:598,w:116,art:()=>ART.booksProp},
  info:{what:'Books are lying on the floor. Drag each one into the gap on the shelf that matches its colour and size. The gaps are drawn as dotted outlines.',end:'All five books are on the shelf. A book dropped in the wrong gap just slides back.',done:'“the shelf is tidy again!” and +12 coins. The floor in the room is clear.',grow:'Books friends “borrowed” come back as this chore, and the shelf could show who read what. Harder version: sort by height.'},
  start(stage,api){
@@ -463,7 +463,7 @@ def({id:'books',short:'Drag each book into its gap on the shelf',room:'nook',nam
   return {};
  }});
 
-def({id:'bunnies',short:'Tap the dust bunnies as they peek out',room:'nook',name:'Shoo the dust bunnies',reward:10,mech:'Tap',time:'~25 s',hint:'Tap the dust bunnies when they peek out',todo:'Dust bunnies are back',doneSt:'Not a dust bunny in sight',doneTitle:'no more dust bunnies!',notif:['Something fluffy moved…','Dust bunnies in the reading nook'],label:()=>'0 / 8 caught',
+def({id:'bunnies',short:'Tap the dust bunnies as they peek out',room:'nook',name:'Shoo the dust bunnies',reward:50,mech:'Tap',time:'~25 s',hint:'Tap the dust bunnies when they peek out',todo:'Dust bunnies are back',doneSt:'Not a dust bunny in sight',doneTitle:'no more dust bunnies!',notif:['Something fluffy moved…','Dust bunnies in the reading nook'],label:()=>'0 / 8 caught',
  furn:[['c2s_armchair_sage',12,498,150,true],['c2s_bookshelf',214,440,150]],prop:{x:62,y:478,w:46,art:()=>ART.bunnyProp},
  info:{what:'Fluffy dust bunnies peek out from behind the armchair, the basket, the books and the cushions. Tap them before they duck back down, and they puff away.',end:'Catch 8. There is no timer, and a missed bunny just pops up again somewhere else.',done:'“no more dust bunnies!” and +10 coins. The reading nook is spotless.',grow:'A rare golden bunny worth a bonus. They could turn up in any room nobody has visited for a while, as a gentle hint to come back.'},
  start(stage,api){
