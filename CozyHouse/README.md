@@ -89,6 +89,12 @@ What's in it:
   - Characters are a little bigger: `avatarWidth` 0.8, about 0.94 m tall.
   - The loveseat (`sofa_green`) is retired (`ItemCatalog.retired`): not sold or drawn. Anyone who placed one, or has
     one in storage, gets 300 coins back.
+  - **The café is Shannon's café sim (17 Nov, beta):**
+    - Tapping the café on the tree opens `Cafe/cafe.html` full-screen (`UI/CafeSimView.swift`, a web view), starting
+      on the café deck.
+    - It's a copy of the design project's `cafe-deck-sim.html`; copy it again when the sim changes.
+    - It runs on its own for now (stand-in friends, its own coins).
+    - The back arrow on its deck returns to the tree. Activities chores still use the native café room.
   - **Spaces are smaller and sit on their branch (17 Nov, afternoon; Shannon):**
     - On bare trees a bought space is drawn at `Treehouse.spaceScale` (0.72) of the plain deck's width.
     - Its bottom middle sits at the spot's `b` (top of the branch, in tree pixels).
