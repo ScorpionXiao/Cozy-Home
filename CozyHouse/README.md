@@ -89,6 +89,12 @@ What's in it:
   - Characters are a little bigger: `avatarWidth` 0.8, about 0.94 m tall.
   - The loveseat (`sofa_green`) is retired (`ItemCatalog.retired`): not sold or drawn. Anyone who placed one, or has
     one in storage, gets 300 coins back.
+  - **Spaces are smaller and sit on their branch (17 Nov, afternoon; Shannon):**
+    - On bare trees a bought space is drawn at `Treehouse.spaceScale` (0.72) of the plain deck's width.
+    - Its bottom middle sits at the spot's `b` (top of the branch, in tree pixels).
+    - Hanging spaces' ✕/✓ go above the rope ring and the arm (`trialButtonsY`).
+    - `hangLayout` takes the screen scale `s` instead of working it out from the frame.
+    - Preview every kind on every spot with `ios-dev-class-final/tools/space_preview.py`.
   - **Older treehouses get the terraces too (17 Nov, afternoon):**
     - Trees made before 16 Nov had the old plaza in `living`. Its grid can't be resized (firestore.rules), so they
       never showed the big deck's changes.
