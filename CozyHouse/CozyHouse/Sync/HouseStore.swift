@@ -852,6 +852,7 @@ final class HouseStore: ObservableObject {
                     self.walletLoaded = true
                     self.refundRetired()
                     self.reclaimPlazaPieces()
+                    self.topUpForDemo()
                 } else {
                     self.wallet = Wallet(coins: Treehouse.catalog.startCoins)      // first time in this house
                 }
@@ -1058,6 +1059,19 @@ final class HouseStore: ObservableObject {
                 handle(error)
             }
         }
+    }
+
+    /// Debug builds only (GameConfig.demoCoins): once per treehouse, coins up to the demo amount.
+    private func topUpForDemo() {
+        let target = GameConfig.demoCoins
+        guard target > 0, walletLoaded, let house else { return }
+        let key = "demoCoinsGiven_\(house.id)_\(uid)"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        UserDefaults.standard.set(true, forKey: key)
+        guard wallet.coins < target else { return }
+        var next = wallet
+        next.coins = target
+        saveWallet(next)
     }
 
     /// An older treehouse that got the terraces: pieces you had placed on the old plaza go back to your storage.

@@ -68,6 +68,18 @@ enum GameConfig {
 
     /// Room id of the big deck (the first shared room). Bedrooms use "bedroom_<playerID>".
     static let livingRoomID = "living"
+
+    /// Debug builds only: coins for a demo (Shannon, 17 Nov: "at least 5,000 coins to decorate in my demo"). Once per
+    /// treehouse, a player with fewer gets topped up to this; after that, buying spends them as usual. Set it on a
+    /// simulator with `xcrun simctl spawn <device> defaults write com.xiuyuanqi.CozyHouse demoCoins -int 5000`
+    /// (0 or unset: off). Release builds never do this.
+    static var demoCoins: Int {
+        #if DEBUG
+        return UserDefaults.standard.integer(forKey: "demoCoins")
+        #else
+        return 0
+        #endif
+    }
     /// Treehouses made before 16 Nov have the old plaza in "living", and a room's grid size can't change
     /// (firestore.rules), so their owner adds the split-level terraces as this second room. The plaza is then hidden,
     /// and the pieces players had placed on it go back to their storage (Shannon, 17 Nov: older trees didn't show the
