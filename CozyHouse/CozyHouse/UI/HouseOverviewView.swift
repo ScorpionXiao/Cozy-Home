@@ -216,7 +216,7 @@ struct HouseOverviewView: View {
     private func outsideFrame(_ entry: PlacedRoom, kind: Treehouse.Kind?, s: CGFloat) -> (center: CGPoint, width: CGFloat, height: CGFloat) {
         var f = baseFrame(entry.spot, picture: kind?.outside ?? (bareTree && entry.spot.t != nil ? Treehouse.starterDeckPicture : nil),
                           boat: kind?.id == "boat", s: s)
-        if let kind, kind.support == .hanging, let h = hangLayout(entry.spot, frame: f) {
+        if let kind, kind.support == .hanging, let h = hangLayout(entry.spot, frame: f, s: s) {
             f.center.y += h.shift                // hangs from where the branch arm really ends
         }
         return f
@@ -224,6 +224,15 @@ struct HouseOverviewView: View {
 
     /// A picture standing on a player spot: its bottom on the deck's floor line, `o` wide (or 440 x k).
     private func baseFrame(_ spot: TreeCatalog.Spot, picture: String?, boat: Bool = false, s: CGFloat) -> (center: CGPoint, width: CGFloat, height: CGFloat) {
+        // A bought space on a bare tree: smaller than the plain deck, standing on its branch (`b`).
+        let space = bareTree && picture != nil && picture != Treehouse.starterDeckPicture
+        if space {
+            let width = CGFloat((spot.o ?? 440 * spot.k) * Treehouse.spaceScale) * s
+            let aspect: CGFloat = picture.flatMap { NodeFactory.image(named: $0) }.map { $0.size.height / max($0.size.width, 1) } ?? 1
+            let height = width * aspect
+            let base = spot.b ?? [spot.p[0] - 8, spot.p[1] - 3]
+            return (CGPoint(x: CGFloat(base[0]) * s, y: CGFloat(base[1]) * s - height / 2), width, height)
+        }
         let scale = boat ? 1.24 : 1.0          // the boat's rope frame is open: bigger, to hide the room behind
         let width = CGFloat((spot.o ?? 440 * spot.k) * scale) * s
         let aspect: CGFloat = picture.flatMap { NodeFactory.image(named: $0) }.map { $0.size.height / max($0.size.width, 1) } ?? 1
@@ -256,11 +265,10 @@ struct HouseOverviewView: View {
 
     /// The branch arm for a hanging space: it grows out of the trunk (`t`) and ends just above the space's rope, so
     /// the space hangs at exactly the height its deck would stand. Mirrored when the space is left of the trunk.
-    private func hangLayout(_ spot: TreeCatalog.Spot, frame f: (center: CGPoint, width: CGFloat, height: CGFloat))
+    private func hangLayout(_ spot: TreeCatalog.Spot, frame f: (center: CGPoint, width: CGFloat, height: CGFloat), s: CGFloat)
         -> (arm: CGRect, mirrored: Bool, start: CGPoint, shift: CGFloat)? {
         guard bareTree, let t = spot.t, let arm = NodeFactory.image(named: Treehouse.hangArmPicture) else { return nil }
-        let k = f.width / CGFloat(spot.o ?? 440 * spot.k)          // screen points per tree pixel
-        let trunk = CGFloat(t) * k
+        let trunk = CGFloat(t) * s                                   // s: screen points per tree pixel
         let rope = CGPoint(x: f.center.x, y: f.center.y - f.height / 2 + f.height * 0.01)
         let a = Treehouse.hangArm
         let mirrored = rope.x < trunk
@@ -289,7 +297,7 @@ struct HouseOverviewView: View {
                             .transition(.opacity)
                     }
                 } else if let kind, kind.support == .hanging, let arm = NodeFactory.image(named: Treehouse.hangArmPicture),
-                          let h = hangLayout(item.spot, frame: baseFrame(item.spot, picture: kind.outside, boat: kind.id == "boat", s: s)) {
+                          let h = hangLayout(item.spot, frame: baseFrame(item.spot, picture: kind.outside, boat: kind.id == "boat", s: s), s: s) {
                     if front {
                         if let leaves = NodeFactory.image(named: Treehouse.joinLeavesPicture) {
                             let w = max(h.arm.height * 0.62, 26)
@@ -342,8 +350,17 @@ struct HouseOverviewView: View {
             .accessibilityLabel(owned ? "Use the \(kind.name)" : "Buy the \(kind.name) for \(kind.price) coins")
         }
         .shadow(color: Color(hex: "#3B3D40").opacity(0.18), radius: 0, y: 2)
-        .position(x: f.center.x, y: max(f.center.y - f.height / 2 - 8, 40))
+        .position(x: f.center.x, y: max(trialButtonsY(entry, kind: kind, frame: f, s: s), 40))
         .transition(.opacity)
+    }
+
+    /// Where ✕ and ✓ go: just above the space; above its rope ring and branch arm if it hangs, so they don't hide
+    /// what it hangs from (Shannon, 17 Nov: the lantern's rope seemed to go nowhere).
+    private func trialButtonsY(_ entry: PlacedRoom, kind: Treehouse.Kind, frame f: (center: CGPoint, width: CGFloat, height: CGFloat),
+                               s: CGFloat) -> CGFloat {
+        let top = f.center.y - f.height / 2
+        guard kind.support == .hanging, let h = hangLayout(entry.spot, frame: f, s: s) else { return top - 8 }
+        return min(top, h.arm.minY) - 30
     }
 
     private func tapArea(_ room: Room, spot: TreeCatalog.Spot, s: CGFloat) -> some View {

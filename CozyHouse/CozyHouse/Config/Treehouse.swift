@@ -113,6 +113,9 @@ struct TreeCatalog: Decodable {
         /// Player spots on a tree with bare branches (`Tree.bare`): the x of the trunk's edge next to this spot, in
         /// tree pixels. A hanging space's branch arm grows out of the trunk there, at whatever height its rope needs.
         var t: Double? = nil
+        /// Bare trees: where a bought space stands, its bottom middle in tree pixels, on the top of the branch (measured
+        /// on the picture, 17 Nov). Nil: the plaque point, like the plain deck.
+        var b: [Double]? = nil
     }
 
     struct Tree: Decodable {
@@ -260,6 +263,9 @@ enum Treehouse {
     /// little leaf cluster drawn over each join so it looks grown. `hangArm` lists, as fractions of that picture,
     /// where the arm starts (on the branch tip) and the point the rope hangs from.
     static let starterDeckPicture = "c2s_support_deck"
+    /// How big a bought space is drawn on a bare tree, next to the plain deck's width (Shannon, 17 Nov: the spaces
+    /// looked much bigger than a deck on one branch, and the big deck should be the biggest).
+    static let spaceScale = 0.72
     /// Where people stand on the starter deck: on its floor, behind the front railing.
     static let starterDeckStand = [CGPoint(x: 0.40, y: 0.47), CGPoint(x: 0.62, y: 0.47)]
     static let hangArmPicture = "c2s_support_hang"
