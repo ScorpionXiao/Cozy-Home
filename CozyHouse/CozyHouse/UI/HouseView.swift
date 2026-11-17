@@ -43,6 +43,7 @@ struct HouseView: View {
     @State private var roomOrigin: CGPoint = .zero            // the room view's top left on screen (global points)
     @State private var spaceTrialSpot: CGRect?                // the space being tried on the tree (global points)
     @State private var leaveToTry: LeaveToTry?                // a Shop pick in a room you can't decorate: asked first
+    @State private var showCafe = false                       // the café sim, full-screen (CafeSimView)
 
     /// Something picked in the Shop that you'd have to leave this room to try (by id).
     private enum LeaveToTry: Equatable { case piece(String), space(String) }
@@ -86,7 +87,8 @@ struct HouseView: View {
                 } else {
                     HouseOverviewView(onEnter: { room in
                                           decorating = false          // the tree's Decorate (spaces) closes on the way in
-                                          store.enterRoom(room.id)
+                                          // The café is Shannon's café sim for the beta (17 Nov); its chores still use the room.
+                                          if room.id == "cafe" { showCafe = true } else { store.enterRoom(room.id) }
                                       },
                                       onInvite: { showInvite = true },
                                       trial: spaceTrial.flatMap { kind in myRoom.map { (kind, $0.id) } },
@@ -259,6 +261,14 @@ struct HouseView: View {
         .animation(.easeOut(duration: 0.25), value: playing?.id)
         .background(Color(hex: "#F5EFE3").ignoresSafeArea())
         .onChange(of: musicTrack, initial: true) { _, track in Sound.music(track) }
+        .fullScreenCover(isPresented: $showCafe) {
+            CafeSimView(onClose: {
+                Sound.play("sfx_door_close")
+                showCafe = false
+            })
+            .ignoresSafeArea()
+            .background(Color(hex: "#F2C690").ignoresSafeArea())
+        }
         .sheet(isPresented: $showSettings) {
             HouseSettingsView().environmentObject(store)
         }
