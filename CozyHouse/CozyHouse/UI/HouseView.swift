@@ -42,6 +42,10 @@ struct HouseView: View {
     @State private var guidePaused = false                    // the guide card waits while a purchase plays out
     @State private var roomOrigin: CGPoint = .zero            // the room view's top left on screen (global points)
     @State private var spaceTrialSpot: CGRect?                // the space being tried on the tree (global points)
+    @State private var leaveToTry: LeaveToTry?                // a Shop pick in a room you can't decorate: asked first
+
+    /// Something picked in the Shop that you'd have to leave this room to try (by id).
+    private enum LeaveToTry: Equatable { case piece(String), space(String) }
 
     /// Coins from a finished chore, on their way to the pill.
     private struct CoinFlight: Identifiable {
@@ -158,8 +162,8 @@ struct HouseView: View {
             VStack(spacing: 0) {
                 Spacer(minLength: 0)
                 if showStore {
-                    StoreView(onClose: { closeShop(sound: false) }, onTryOn: { def in tryOn(def) },
-                              onTrySpace: { kind in trySpace(kind) },
+                    StoreView(onClose: { closeShop(sound: false) }, onTryOn: { def in askOrTry(.piece(def.id)) },
+                              onTrySpace: { kind in askOrTry(.space(kind.id)) },
                               terraces: store.currentRoom.map(Treehouse.isTerraces) ?? false,
                               aisle: $shopAisle, scrolledTo: $shopScroll)
                         .environmentObject(store)
@@ -177,6 +181,20 @@ struct HouseView: View {
                         .simultaneousGesture(shopDragGesture)
                         .transition(.move(edge: .bottom))
                 }
+            }
+
+            // Leaving a friend's deck to try something from the Shop: asked first (Shannon, 17 Nov).
+            if let pick = leaveToTry {
+                Color.black.opacity(0.18)
+                    .ignoresSafeArea()
+                    .onTapGesture { withAnimation(.easeOut(duration: 0.2)) { leaveToTry = nil } }
+                    .transition(.opacity)
+                    .zIndex(8)
+                leaveCard(pick)
+                    .padding(.horizontal, 24)
+                    .frame(maxHeight: .infinity, alignment: .center)
+                    .transition(.scale(scale: 0.94).combined(with: .opacity))
+                    .zIndex(9)
             }
 
             // The Decorate tray (not while a piece from the Shop is being tried: then it's just the piece, ✕ and ✓).
@@ -481,6 +499,92 @@ struct HouseView: View {
             coinFlight = nil
             coinsShown = nil
         }
+    }
+
+    // MARK: - Trying something from the Shop in a room you can't decorate
+
+    /// In a room you can't decorate (a friend's deck), trying a Shop piece or space means going to your own deck
+    /// (or the tree): ask first. It used to move you there straight away (Shannon, 17 Nov).
+    private func askOrTry(_ pick: LeaveToTry) {
+        if let here = store.currentRoom, !store.canEdit(here) {
+            Haptics.light()
+            Sound.play("ui_pop")
+            withAnimation(.easeOut(duration: 0.2)) { leaveToTry = pick }
+        } else {
+            go(pick)
+        }
+    }
+
+    private func go(_ pick: LeaveToTry) {
+        switch pick {
+        case .piece(let id):
+            if let def = ItemCatalog.item(id) { tryOn(def) }
+        case .space(let id):
+            if let kind = Treehouse.kinds.first(where: { $0.id == id }) { trySpace(kind) }
+        }
+    }
+
+    /// "Try it in your deck?" with Go to my deck / Stay here, in the guide card's style.
+    private func leaveCard(_ pick: LeaveToTry) -> some View {
+        let here: String = {
+            guard let room = store.currentRoom else { return "this room" }
+            let name = store.displayName(of: room)
+            return room.kind == .shared ? name.lowercased() : name
+        }()
+        let title: String
+        let detail: String
+        switch pick {
+        case .piece(let id):
+            let name = ItemCatalog.item(id)?.name.lowercased() ?? "piece"
+            title = "Try the \(name) in your deck?"
+            detail = "You can't decorate \(here). We'll take you to your deck to try it. Nothing is bought until you tap the green check."
+        case .space(let id):
+            let name = Treehouse.kinds.first(where: { $0.id == id })?.name ?? "space"
+            title = "Try the \(name) on your deck?"
+            detail = "You can't decorate \(here). We'll take you back to the tree to see it on your deck. Nothing is bought until you tap the green check."
+        }
+        return VStack(alignment: .leading, spacing: 0) {
+            Text(title)
+                .font(.system(size: 17, weight: .heavy, design: .rounded))
+                .padding(.bottom, 4)
+            Text(detail)
+                .font(.system(size: 13, weight: .bold, design: .rounded))
+                .foregroundStyle(Color(hex: "#6E5A48"))
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 10) {
+                Button {
+                    Sound.play("ui_back")
+                    withAnimation(.easeOut(duration: 0.2)) { leaveToTry = nil }
+                } label: {
+                    Text("Stay here")
+                        .font(.system(size: 14, weight: .heavy, design: .rounded))
+                        .foregroundStyle(ink)
+                        .padding(.horizontal, 16).frame(height: 40)
+                        .background(RoundedRectangle(cornerRadius: 14).fill(Color(hex: "#FFFDF7")))
+                        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(ink, lineWidth: 2))
+                }
+                .buttonStyle(PressStyleButton())
+                Button {
+                    Haptics.light()
+                    leaveToTry = nil
+                    go(pick)
+                } label: {
+                    Text("Go to my deck")
+                        .font(.system(size: 14, weight: .heavy, design: .rounded))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 16).frame(height: 40)
+                        .background(RoundedRectangle(cornerRadius: 14).fill(accent).shadow(color: ink, radius: 0, y: 3))
+                        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(ink, lineWidth: 2))
+                }
+                .buttonStyle(PressStyleButton())
+            }
+            .padding(.top, 12)
+        }
+        .foregroundStyle(ink)
+        .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 15)
+        .frame(maxWidth: 340, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 20).fill(Color(hex: "#FFF8EC")).shadow(color: wood.opacity(0.25), radius: 0, y: 4))
+        .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(wood, lineWidth: 2.5))
     }
 
     // MARK: - Trying a space on the tree
