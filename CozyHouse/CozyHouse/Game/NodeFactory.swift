@@ -192,8 +192,8 @@ enum NodeFactory {
         label.position = CGPoint(x: 0, y: top + tagH / 2 + 6)
         let tag = SKShapeNode(rect: CGRect(x: -label.frame.width / 2 - 14, y: top + 6,
                                            width: label.frame.width + 28, height: tagH), cornerRadius: tagH / 2)
-        tag.fillColor = SKColor(hex: "#FFFDF7")
-        tag.strokeColor = SKColor(hex: "#5A3D29")
+        tag.fillColor = SKColor(hex: "#FFFBF0")
+        tag.strokeColor = SKColor(hex: "#DFBA72")
         tag.lineWidth = 3
         node.addChild(tag)
         node.addChild(label)
@@ -238,7 +238,9 @@ enum NodeFactory {
             switch pose {
             case .front, .sideRight: return (AvatarArt.image(avatar), false)
             case .sideLeft: return (AvatarArt.image(avatar), true)
-            case .back: return (AvatarArt.image(avatar, .back), false)
+            // Walking toward the back wall: keep facing us. The layers have no back of the head
+            // (taking the face off left a bald, blank face), so the character doesn't turn round.
+            case .back: return (AvatarArt.image(avatar), false)
             case .thinking: return (AvatarArt.image(avatar, .thinking), false)
             }
         }

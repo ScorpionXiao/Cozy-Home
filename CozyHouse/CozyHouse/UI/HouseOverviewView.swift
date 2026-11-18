@@ -379,19 +379,19 @@ struct HouseOverviewView: View {
             if room.kind == .bedroom {
                 AvatarFace(look: store.displayLook(of: room.ownerID), size: 20)
             } else {
-                Circle().fill(Color(hex: "#7FA36B")).frame(width: 12, height: 12)
-                    .overlay(Circle().strokeBorder(Color(hex: "#3B3D40"), lineWidth: 1.5))
+                Circle().fill(TH.sage).frame(width: 12, height: 12)
+                    .overlay(Circle().strokeBorder(TH.card, lineWidth: 2))
             }
             Text(store.displayName(of: room))
-                .font(.system(size: 14, weight: .bold, design: .rounded))
-                .foregroundStyle(Color(hex: "#3B3D40"))
+                .font(OB.text(14))
+                .foregroundStyle(TH.brown)
             if !store.canEdit(room) {
-                Image(systemName: "lock.fill").font(.caption2).foregroundStyle(Color(hex: "#7A746C"))
+                Image(systemName: "lock.fill").font(.caption2).foregroundStyle(TH.soft)
             }
         }
-        .padding(.horizontal, 10).padding(.vertical, 6)
-        .background(Capsule().fill(Color(hex: "#FFFDF7")).shadow(color: .black.opacity(0.12), radius: 2, y: 2))
-        .overlay(Capsule().strokeBorder(Color(hex: "#5A3D29"), lineWidth: 2))
+        .padding(.horizontal, 13).padding(.vertical, 8)
+        .background(Capsule().fill(TH.card).shadow(color: TH.shadow, radius: 5, y: 2))
+        .overlay(Capsule().strokeBorder(TH.honey, lineWidth: 2))
     }
 
     private func emptySpot(_ spot: TreeCatalog.Spot, s: CGFloat) -> some View {

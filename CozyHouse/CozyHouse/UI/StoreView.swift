@@ -72,10 +72,11 @@ struct StoreView: View {
     @Binding var aisle: String?
     @Binding var scrolledTo: String?
 
-    private let brown = Color(hex: "#4A2F1C")
-    private let wood = Color(hex: "#5A3D29")
-    private let paper = Color(hex: "#FBF4E9")
-    private let accent = Color(hex: "#E9763D")
+    // Rumik's onboarding colours (see TreeStyle.swift): a light honey sheet with cream cards.
+    private let brown = TH.brown
+    private let wood = TH.honey
+    private let paper = TH.panel
+    private let accent = TH.brown
 
     private var current: Aisle { aisles.first { $0.id == aisle } ?? opening }
 
@@ -187,10 +188,10 @@ struct StoreView: View {
                     .overlay(alignment: .topTrailing) {
                         if let badge = badge(ware) {
                             Text(badge)
-                                .font(.system(size: 10, weight: .heavy, design: .rounded))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 5).padding(.vertical, 1)
-                                .background(Capsule().fill(wood))
+                                .font(OB.title(11))
+                                .foregroundStyle(TH.butter)
+                                .padding(.horizontal, 6).padding(.vertical, 1)
+                                .background(Capsule().fill(brown))
                                 .padding(5)
                         }
                     }
