@@ -185,13 +185,11 @@ private struct CafeServeTray: View {
             .animation(.timingCurve(0.25, 0.1, 0.25, 1, duration: 0.55), value: serve.flipped)
             .offset(x: dx, y: dy)
             .opacity(op)
-            .frame(width: 134, height: 248)
+            .frame(width: 134, height: 248, alignment: .top)
             .position(x: 204 + 67, y: 318 + 124)
     }
 
-    private var friends: [String] {
-        (store.house?.members ?? []).filter { $0 != store.uid && !$0.isEmpty }
-    }
+    private var friends: [CafeFriend] { CafeFriend.all(store) }
 
     // MARK: Keep and Give
 
@@ -215,6 +213,30 @@ private struct CafeServeTray: View {
                 }
             }
         }
+    }
+}
+
+/// Someone in your treehouse you can give a drink to.
+struct CafeFriend: Identifiable, Hashable {
+    let id: String
+    let name: String
+    let picture: String?        // their character, facing you
+
+    /// Everyone in the treehouse but you.
+    @MainActor static func all(_ store: HouseStore?) -> [CafeFriend] {
+        guard let store else { return [] }
+        var list = (store.house?.members ?? []).filter { $0 != store.uid && !$0.isEmpty }.map { uid in
+            CafeFriend(id: uid, name: store.house?.name(of: uid) ?? "Friend",
+                       picture: Characters.named(store.displayLook(of: uid).character)?.picture(.front))
+        }
+        #if DEBUG
+        // Debug builds: launch with -cafeFakeFriends to try giving in a treehouse with nobody else in it.
+        if list.isEmpty && ProcessInfo.processInfo.arguments.contains("-cafeFakeFriends") {
+            list = [CafeFriend(id: "debug-lisa", name: "Lisa", picture: Characters.named("bun")?.picture(.front)),
+                    CafeFriend(id: "debug-jo", name: "Jo", picture: Characters.named("curly")?.picture(.front))]
+        }
+        #endif
+        return list
     }
 }
 
@@ -258,7 +280,7 @@ private struct GiveButton: View {
 private struct RecipeCard: View {
     @ObservedObject var hut: CafeHutModel
     let serve: CafeHutModel.Serve
-    let friends: [String]
+    let friends: [CafeFriend]
 
     var body: some View {
         ZStack {
@@ -293,7 +315,7 @@ private struct RecipeCard: View {
             }
             .font(CF.font(10.5, .bold)).foregroundStyle(CF.soft)
             .padding(.top, 4)
-            VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 3) {
                 ForEach(Array(adds.prefix(6)), id: \.self) { k in
                     HStack(spacing: 6) {
                         if let ic = DK.icon(k) {
@@ -301,14 +323,14 @@ private struct RecipeCard: View {
                         }
                         Text(DK.ing(k).cardName).font(CF.note(13)).foregroundStyle(CF.ink).lineLimit(1)
                     }
-                    .padding(.vertical, 3)
+                    .frame(height: 18)
                 }
                 if adds.count > 6 {
-                    Text("+\(adds.count - 6) more").font(CF.note(11.5)).foregroundStyle(CF.soft).padding(.vertical, 3)
+                    Text("+\(adds.count - 6) more").font(CF.note(11.5)).foregroundStyle(CF.soft).frame(height: 15)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, 7)
+            .padding(.top, 10)
             .overlay(alignment: .top) {
                 Line().stroke(Color(hex: "#D8BE95"), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])).frame(height: 1.5)
             }
@@ -330,7 +352,7 @@ private struct RecipeCard: View {
                     let x = t.isFinite ? phase(t, 0.28) : 1
                     let s = Keys([(0, [0]), (0.33, [-4]), (0.67, [4]), (1, [0])]).at(x)[0]
                     LazyVGrid(columns: [GridItem(.fixed(55), spacing: 8), GridItem(.fixed(55), spacing: 8)], spacing: 6) {
-                        ForEach(friends, id: \.self) { uid in friendFace(uid) }
+                        ForEach(friends) { f in friendFace(f) }
                     }
                     .frame(maxWidth: 118)
                     .offset(x: s)
@@ -342,20 +364,19 @@ private struct RecipeCard: View {
         .frame(height: 248)
     }
 
-    private func friendFace(_ uid: String) -> some View {
-        let on = serve.who == uid
-        let name = hut.store?.house?.name(of: uid) ?? "Friend"
-        let picture = hut.store.flatMap { Characters.named($0.displayLook(of: uid).character)?.picture(.front) }
-        return Button { hut.pickFriend(uid) } label: {
+    private func friendFace(_ f: CafeFriend) -> some View {
+        let on = serve.who == f.id
+        let name = f.name, picture = f.picture
+        return Button { hut.pickFriend(f.id) } label: {
             VStack(spacing: 2) {
                 ZStack {
                     Circle().fill(CF.cream)
                     if let picture {
-                        // the top of the picture: head and shoulders
-                        CafeImage(name: picture).aspectRatio(contentMode: .fill)
-                            .frame(width: 46, height: 46 * 600 / 458, alignment: .top)
-                            .offset(y: (46 * 600 / 458 - 46) / 2 + 2)
-                            .frame(width: 46, height: 46)
+                        // the picture's top square: head and shoulders
+                        let size = UIImage(named: picture)?.size ?? CGSize(width: 458, height: 600)
+                        CafeImage(name: picture)
+                            .frame(width: 46, height: 46 * size.height / max(size.width, 1))
+                            .frame(width: 46, height: 46, alignment: .top)
                             .clipShape(Circle())
                     } else {
                         Text(String(name.prefix(1))).font(CF.font(18)).foregroundStyle(CF.ink)
@@ -447,6 +468,7 @@ struct CafeNoteModal: View {
     let done: (String?) -> Void
     @State private var text = ""
     @State private var shown = false
+    @State private var keyboardTop: CGFloat = 812     // board px
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -476,8 +498,17 @@ struct CafeNoteModal: View {
             }
             .scaleEffect(shown ? 1 : 0.85)
             .opacity(shown ? 1 : 0)
+            // the box is centred, and moves up out of the keyboard's way
+            .offset(y: -max(0, 406 + 125 - (keyboardTop - 14)))
+            .animation(.easeOut(duration: 0.25), value: keyboardTop)
         }
         .frame(width: 375, height: 812)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+            guard let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+            let screen = UIScreen.main.bounds.size
+            let k = min(screen.width / 375, screen.height / 812), top = (screen.height - 812 * k) / 2
+            keyboardTop = end.minY >= screen.height ? 812 : (end.minY - top) / k
+        }
         .onAppear {
             text = note
             withAnimation(.timingCurve(0.3, 1.5, 0.5, 1, duration: 0.28)) { shown = true }

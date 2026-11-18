@@ -4,7 +4,7 @@ import SwiftUI
 /// the liquid and pieces inside the glass's own shape, the see-through glass over them, and what sits on the rim.
 /// `just` (an ingredient key, or "_touch" for the straw / ribbon) plays its "just went in" animation once.
 /// Gifts and the gift nook reuse it: `CafeDrinkView(look: drink.look, width: 76, height: 90)`.
-struct CafeDrinkView: View {
+struct CafeDrinkView: View, Equatable {
     let look: CafeDrinkLook
     let width: CGFloat
     let height: CGFloat

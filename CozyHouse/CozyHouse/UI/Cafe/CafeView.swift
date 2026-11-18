@@ -67,8 +67,8 @@ final class CafeModel: ObservableObject {
         d.note = note
         bag.removeAll { $0.id == drink.id }
         sentGifts.append(CafeGift(drink: d, to: friend, note: note, at: Date()))
-        let name = store?.house?.name(of: friend) ?? "your friend"
-        say("Your \(drink.name.lowercased()) is on its way to \(name) ♡")
+        let name = CafeFriend.all(store).first { $0.id == friend }?.name ?? "your friend"
+        say("Your \(drink.name.lowercased()) is on its way to \(name)\u{00A0}♡")
     }
 
     /// The sim's `charH`: 52 px tall at y ≤ 330, 96 at y ≥ 660.

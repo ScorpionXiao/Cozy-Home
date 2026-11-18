@@ -239,7 +239,7 @@ struct CafeDrinksHut: View {
         let live = g.isEmpty
         return HutItem(id: g + "work", box: CafeHutModel.work, z: 9, key: c.step == .cup ? cup : nil, isWork: true,
                        view: AnyView(CafeDrinkView(look: look, width: 170, height: 186,
-                                                   just: live ? hut.just : nil, prev: live ? hut.prev : nil, leaving: live ? hut.leaving : nil)))
+                                                   just: live ? hut.just : nil, prev: live ? hut.prev : nil, leaving: live ? hut.leaving : nil).equatable()))
     }
 
     // MARK: The big button
@@ -367,7 +367,7 @@ private struct SamplerDrink: View {
             let delay = Double(j) * 0.16
             let p = ((clock - delay).truncatingRemainder(dividingBy: 3.4) + 3.4).truncatingRemainder(dividingBy: 3.4) / 3.4
             let y = waving ? Keys([(0, [0]), (0.06, [-7]), (0.14, [0]), (1, [0])]).css(p, .easeInOut)[0] : 0
-            CafeDrinkView(look: look, width: 76, height: 90).offset(y: y)
+            CafeDrinkView(look: look, width: 76, height: 90).equatable().offset(y: y)
         }
         .frame(width: 76, height: 90)
         .contentShape(Rectangle())
@@ -399,7 +399,7 @@ private struct MatDrink: View {
             .allowsHitTesting(false)
             CafeClock(start: press, length: 0.4) { t in
                 let v = t.isFinite ? Keys([(0, [0, 1]), (0.5, [-12, 1.08]), (1, [0, 1])]).at(Ease(0.3, 1.4, 0.5, 1)(phase(t, 0.38))) : [0, 1]
-                CafeDrinkView(look: look, width: 96, height: 128)
+                CafeDrinkView(look: look, width: 96, height: 128).equatable()
                     .scaleEffect(v[1], anchor: .bottom)
                     .offset(y: v[0])
             }
@@ -424,7 +424,7 @@ private struct ShelfGlass: View {
         CafeClock(start: hop, length: 0.32 + Double(hopIndex) * 0.06 + 0.05) { t in
             let x = t.isFinite ? phase(t, 0.32, delay: Double(hopIndex) * 0.06) : 1
             let y = Keys([(0, [0]), (0.5, [-8]), (1, [0])]).at(Ease.easeOut(x))[0]
-            CafeDrinkView(look: look, width: 68, height: 78)
+            CafeDrinkView(look: look, width: 68, height: 78).equatable()
                 .offset(y: 1 + y)
         }
         .frame(width: 68, height: 80, alignment: .topLeading)
@@ -597,7 +597,6 @@ private struct TouchPanel: View {
                     } else if let bow = DK.pcs["bow_" + o] {
                         CafeImage(name: bow.name).aspectRatio(CGFloat(bow.w / bow.h), contentMode: .fit).frame(width: 46, height: 40)
                     }
-                    Spacer(minLength: 0)
                     Text(label).font(CF.font(10.5)).foregroundStyle(CF.ink).padding(.top, 4)
                 } else {
                     Spacer(minLength: 0)
