@@ -1,5 +1,6 @@
 import SwiftUI
 import FirebaseCore
+import FirebaseAuth
 
 @main
 struct CozyHouseApp: App {
@@ -16,6 +17,15 @@ struct CozyHouseApp: App {
         } else {
             firebaseReady = false
         }
+        #if DEBUG
+        // Debug builds only: launch with `-freshPlayer` to start as a brand-new player on this phone, for user testing
+        // (Shannon, 17 Nov). Signs out (the sign-in survives deleting the app) and clears this phone's saved settings
+        // (character, nickname, last treehouse, guide). Nothing online is deleted; the old player stays where it was.
+        if firebaseReady, ProcessInfo.processInfo.arguments.contains("-freshPlayer") {
+            try? Auth.auth().signOut()
+            if let id = Bundle.main.bundleIdentifier { UserDefaults.standard.removePersistentDomain(forName: id) }
+        }
+        #endif
         _store = StateObject(wrappedValue: HouseStore())
     }
 
