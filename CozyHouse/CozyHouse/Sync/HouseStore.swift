@@ -41,6 +41,8 @@ final class HouseStore: ObservableObject {
     @Published var addingHouse = false
     /// Set from House settings (or "My treehouses"): the character creator opens again.
     @Published var editingCharacter = false
+    /// The café is open (kept here, not in HouseView, so it stays open if the game screen is rebuilt).
+    @Published var inCafe = false
     /// The first-steps guide in the open treehouse: 0 furnish your room, 1 visit the Store,
     /// 2 invite a friend, 3 all done (card still showing); nil = no guide (finished, or an older treehouse).
     @Published private(set) var coachStep: Int?
@@ -777,9 +779,13 @@ final class HouseStore: ObservableObject {
 
         houseListeners.append(houseDoc.addSnapshotListener { [weak self] snap, error in
             let data = snap?.data()
+            let fromServer = snap?.metadata.isFromCache == false
             Task { @MainActor in
                 guard let self else { return }
                 if let error { self.handle(error); return }
+                // Only the server can say the house is gone: a cached "not found" isn't (it closed the game screen,
+                // and the café with it, 17 Nov).
+                if data == nil, !fromServer { return }
                 guard let data else {
                     self.close()
                     self.openAnotherHouse(except: code)
