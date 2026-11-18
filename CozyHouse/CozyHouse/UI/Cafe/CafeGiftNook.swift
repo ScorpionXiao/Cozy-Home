@@ -296,6 +296,7 @@ struct GiftNookView: View {
         }
         .ignoresSafeArea()
         .allowsHitTesting(!model.busy && !closing)
+        .accessibilityAddTraits(.isModal)
     }
 
     private var gifts: [GiftRecord] { store.giftsWaiting }
@@ -405,6 +406,7 @@ struct GiftNookView: View {
     private var hud: some View {
         ZStack(alignment: .topLeading) {
             CafeBackArrow { onBack() }
+                .accessibilityLabel("Back to your room")
             CafeSign(title: "Gift nook", subtitle: "From your friends")
             CafeCoins(coins: store.wallet.coins)
             CafeBasket(count: store.cafeBag.count, bounce: model.basketBounce) { model.basketTapped() }

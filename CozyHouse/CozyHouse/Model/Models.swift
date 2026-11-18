@@ -13,6 +13,7 @@ import Foundation
 // "cottage", "basket"; see Treehouse.swift). Items: `rotation` 0 = as drawn, 1 = flipped left to right.
 //   cozyHouses/{CODE}/presence/{uid}          name, roomID, activity, updatedAt, look:{skin, hair, ...} (see AvatarLook)
 //   cozyHouses/{CODE}/players/{uid}           coins, bag:{pieceID: count}   (your coins and storage, see Wallet)
+//                                             + gifts, opened, cafeBag      (gifts between players, see Gifts.swift)
 
 enum RoomKind: String {
     case shared     // co-op: every member can edit (the big deck, the café, the reading nook)

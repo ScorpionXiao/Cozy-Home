@@ -705,6 +705,7 @@ struct HouseView: View {
             } else if nookZoom == nil {
                 NookTapBubble(text: "\(store.house?.name(of: room.ownerID) ?? "Friend")'s gift nook")
                     .position(x: f.midX, y: f.minY - 22)
+                    .accessibilityHidden(true)
             }
             Color.clear
                 .frame(width: f.width, height: f.height)

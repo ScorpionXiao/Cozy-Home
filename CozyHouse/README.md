@@ -95,6 +95,18 @@ What's in it:
     - It's a copy of the design project's `cafe-deck-sim.html`; copy it again when the sim changes.
     - It runs on its own for now (stand-in friends, its own coins).
     - The back arrow on its deck returns to the tree. Activities chores still use the native café room.
+  - **Real gifts and the gift nook (17 Nov, evening; Shannon):**
+    - A drink or bouquet given in the café waits in the friend's **gift nook**, a piece that hangs on their room's back
+      wall (`gift_nook`, defined in `ItemCatalog`, not the catalog JSON; drawn from `cf_room_nook_closed`). Every
+      bedroom has one: new rooms start with it, and an owner's room gets one when they open it. It moves in Decorate
+      but can't be put away, and it's never in the Shop or the Decorate tray.
+    - Tapping your own nook zooms into its close-up (`UI/Cafe/CafeGiftNook.swift`, the sim's numbers): the blind rolls
+      up, gifts stand in two trays with the giver's face (and a note), tap one to open it. Drinks: Take a sip; bouquets:
+      Keep it; both: Save for later (into your café basket). A friend's nook just says what it's for.
+    - A red count on your nook and on your deck's plaque while gifts wait; the giver gets a toast once per gift
+      ("Bo had a sip of your bubble tea ♡").
+    - Everyone in a treehouse needs this build: older builds write the whole `players` doc and would wipe its gifts.
+    - Debug builds: launch with `-giftNookFakeGifts` for three pretend gifts in your nook (new ones each launch).
   - **Spaces are smaller and sit on their branch (17 Nov, afternoon; Shannon):**
     - On bare trees a bought space is drawn at `Treehouse.spaceScale` (0.72) of the plain deck's width.
     - Its bottom middle sits at the spot's `b` (top of the branch, in tree pixels).
@@ -441,7 +453,14 @@ cozyHouses/{CODE}/rooms/bedroom_{uid}       kind:"bedroom", ownerID, theme, grid
 cozyHouses/{CODE}/rooms/{room}/items/{id}   type, surface(floor/back), col, row, rotation(0/1), placedBy, lastEditor, updatedAt
 cozyHouses/{CODE}/presence/{uid}            name, roomID, activity, updatedAt   (heartbeat every 60 s)
 cozyHouses/{CODE}/players/{uid}             coins, bag:{pieceID: count, "k_<kind>": 1}   (your coins and storage)
+                                            gifts.{giftId}: {to, item: "<CafeGiftItem JSON>", note, at}   (what you gave)
+                                            opened.{giftId}: {at, how: sip|bite|saved|vase}               (what you opened)
+                                            cafeBag: ["<CafeGiftItem JSON>", ...]                          (your café basket)
 ```
+
+Gifts need no rule changes: each player only writes their own doc (the giver its `gifts`, the receiver its `opened`),
+and everyone in the treehouse reads all the `players` docs to find gifts for them and news about theirs
+(`Model/Gifts.swift`). The wallet is saved with `mergeFields` so these fields survive.
 
 Bedrooms may also have `space` (a kind id like `acorn`) once their owner switched kinds.
 
