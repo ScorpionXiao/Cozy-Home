@@ -67,6 +67,7 @@ final class MiniGames: NSObject, ObservableObject, WKNavigationDelegate, WKScrip
 
     /// The game window fades out with the page's own transition (0.25 s), then the web view hides.
     private func finish() {
+        Sound.stopLoops()                          // e.g. the watering can, if a finger was still pouring
         currentSpec = nil
         pendingSpec = nil
         onDone = nil
@@ -85,6 +86,7 @@ final class MiniGames: NSObject, ObservableObject, WKNavigationDelegate, WKScrip
     private func makeWebView() -> WKWebView {
         let config = WKWebViewConfiguration()
         config.userContentController.add(self, name: "cozy")      // kept for the app's whole run, like `shared`
+        WebSounds.install("minigame-sounds", in: config.userContentController)   // the games' sounds (WebSounds.swift)
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
         let web = WKWebView(frame: .zero, configuration: config)
