@@ -18,6 +18,13 @@ enum AvatarArt {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 2
         format.opaque = false
+        if let preset = look.preset {
+            let picture = UIGraphicsImageRenderer(size: canvas, format: format).image { _ in
+                drawPreset(preset, variant)
+            }
+            cache[key] = picture
+            return picture
+        }
         let picture = UIGraphicsImageRenderer(size: canvas, format: format).image { context in
             let cg = context.cgContext
             for layer in look.layers(variant) {
@@ -54,8 +61,30 @@ enum AvatarArt {
         return picture
     }
 
+    /// A ready-made character, drawn on the same canvas as a layered one (feet at the bottom of the
+    /// character box, centred), so every menu, portrait and room shows it at the same size and place.
+    /// Thinking uses the front picture.
+    private static let presetHeight: CGFloat = 352
+    private static let presetFeet: CGFloat = topMargin + 340
+
+    private static func drawPreset(_ preset: PlayerCharacter, _ variant: AvatarLook.Variant) {
+        let view: PlayerCharacter.View
+        switch variant {
+        case .back: view = .back
+        case .left: view = .left
+        case .right: view = .right
+        case .front, .thinking: view = .front
+        }
+        guard let art = NodeFactory.image(named: preset.picture(view)) ?? NodeFactory.image(named: preset.picture(.front))
+        else { return }
+        let height = presetHeight
+        let width = height * art.size.width / max(art.size.height, 1)
+        art.draw(in: CGRect(x: (canvas.width - width) / 2, y: presetFeet - height, width: width, height: height))
+    }
+
     private static func cacheKey(_ look: AvatarLook, _ part: String) -> String {
-        "\(look.skin).\(look.hair).\(look.hairColor).\(look.eyes).\(look.mouth).\(look.outfit).\(look.accs.sorted()).\(part)"
+        if let preset = look.preset { return "preset.\(preset.id).\(part)" }
+        return "\(look.skin).\(look.hair).\(look.hairColor).\(look.eyes).\(look.mouth).\(look.outfit).\(look.accs.sorted()).\(part)"
     }
 }
 

@@ -24,7 +24,7 @@ final class HouseStore: ObservableObject {
     @Published private(set) var allRooms: [Room] = []
     @Published private(set) var itemsByRoom: [String: [PlacedItem]] = [:]
     @Published private(set) var presence: [String: PlayerPresence] = [:]
-    /// My coins and storage in the open house. Everyone starts with the design's 2,000 coins.
+    /// My coins and storage in the open house. Everyone starts with 500 coins (startCoins in the catalog; Shannon, 14 Nov).
     @Published private(set) var wallet = Wallet(coins: Treehouse.catalog.startCoins)
     /// False until the wallet has arrived from Firebase (no buying before that).
     @Published private(set) var walletLoaded = false
@@ -39,7 +39,7 @@ final class HouseStore: ObservableObject {
     @Published private(set) var myLook: AvatarLook? = AvatarLook.loadSaved()
     /// Set from "My treehouses": the start screens open again to build or join another treehouse.
     @Published var addingHouse = false
-    /// Set from "My treehouses": the character creator opens again.
+    /// Set from House settings (or "My treehouses"): the character creator opens again.
     @Published var editingCharacter = false
     /// The first-steps guide in the open treehouse: 0 furnish your room, 1 visit the Store,
     /// 2 invite a friend, 3 all done (card still showing); nil = no guide (finished, or an older treehouse).
@@ -55,6 +55,7 @@ final class HouseStore: ObservableObject {
     private var started = false
     private var checkedBedroom = false
     private var checkedSharedRooms = false
+    private var reclaimedPlazaIDs = Set<String>()       // old-plaza pieces already sent back to your storage
     private var decoratingNow = false
     private var roomsFromServer = false
 
@@ -66,10 +67,18 @@ final class HouseStore: ObservableObject {
 
     var isOwner: Bool { house?.ownerID == uid && !uid.isEmpty }
 
+    /// An older treehouse whose owner has added the terraces (GameConfig.terracesRoomID): the old plaza is hidden.
+    private var plazaReplaced: Bool { allRooms.contains { $0.id == GameConfig.terracesRoomID } }
+
+    /// The big deck's room: the terraces' own room in an older treehouse that got them, otherwise "living".
+    var bigDeckRoomID: String { plazaReplaced ? GameConfig.terracesRoomID : GameConfig.livingRoomID }
+
     /// Rooms to show, in tab order: shared rooms first, then one bedroom per current member (join order).
     var rooms: [Room] {
         guard let house else { return [] }
-        let shared = allRooms.filter { $0.kind == .shared }.sorted { $0.order < $1.order }
+        let shared = allRooms
+            .filter { $0.kind == .shared && !(plazaReplaced && $0.id == GameConfig.livingRoomID) }
+            .sorted { $0.order < $1.order }
         let bedrooms = house.members.compactMap { member in
             allRooms.first { $0.kind == .bedroom && $0.ownerID == member }
         }
@@ -78,7 +87,11 @@ final class HouseStore: ObservableObject {
 
     var currentRoom: Room? { rooms.first { $0.id == currentRoomID } }
 
-    func items(in roomID: String) -> [PlacedItem] { itemsByRoom[roomID] ?? [] }
+    func items(in roomID: String) -> [PlacedItem] {
+        var list = (itemsByRoom[roomID] ?? []).filter { !ItemCatalog.retired.contains($0.type) }
+        if let tryOn, tryOn.roomID == roomID { list.append(tryOn.item) }
+        return list
+    }
 
     /// Bedroom: owner + players they allowed. Shared room: everyone except blocked players; the house owner always.
     func canEdit(_ room: Room) -> Bool {
@@ -97,10 +110,10 @@ final class HouseStore: ObservableObject {
 
     /// Message when you try to decorate a room you can't.
     func noPermissionMessage(for room: Room) -> String {
-        guard let house else { return "You can't decorate this room" }
+        guard let house else { return "You can't decorate here" }
         switch room.kind {
-        case .bedroom: return "Only \(house.name(of: room.ownerID)) can decorate this room (they can give you permission)"
-        case .shared: return "\(house.ownerName) took away your decorating permission for this room"
+        case .bedroom: return "Oops, you can't decorate here. Only \(house.name(of: room.ownerID)) can, unless they let you."
+        case .shared: return "Oops, you can't decorate here. \(house.ownerName) switched it off for you."
         }
     }
 
@@ -122,6 +135,13 @@ final class HouseStore: ObservableObject {
     /// The character a player made, if they made one (theirs arrives with their presence).
     func avatar(of player: String) -> AvatarLook? {
         player == uid ? myLook : presence[player]?.look
+    }
+
+    /// How a player is drawn everywhere: the ready-made character they picked, or (until their choice arrives,
+    /// or if they made a character before the five existed) one of the five by their place in the house.
+    func displayLook(of player: String) -> AvatarLook {
+        if let look = avatar(of: player), look.preset != nil { return look }
+        return .preset(Characters.forMember(index: lookIndex(of: player)).id)
     }
 
     /// Line under the room name: where the bedroom's owner is ("Jo is away · 1d"), or who's here.
@@ -389,7 +409,9 @@ final class HouseStore: ObservableObject {
 
     /// Enter a room, or pass nil to go back to the house overview.
     func enterRoom(_ id: String?) {
+        if tryOn?.roomID != id { tryOn = nil }
         currentRoomID = id
+        if let room = currentRoom { tidyFloor(of: room) }
         if id == nil { decoratingNow = false }
         writePresence()
     }
@@ -413,7 +435,7 @@ final class HouseStore: ObservableObject {
     func addItem(_ def: ItemDefinition, to room: Room) -> String? {
         guard let house, canEdit(room) else { return nil }
         guard wallet.count(def.id) > 0 else {
-            status = "You don't have a \(def.name.lowercased()) in storage. Buy one in the Store"
+            status = "You don't have a \(def.name.lowercased()) in storage. Buy one in the Shop"
             return nil
         }
         guard let found = GridLogic.freeSpot(for: def, room: room, items: items(in: room.id)) else {
@@ -496,17 +518,225 @@ final class HouseStore: ObservableObject {
         return true
     }
 
-    /// Buy a kind of space: once only. Switch your room to it in Decorate → Space.
+    /// Buy a kind of space: once only. (Trying it on the tree and tapping ✓ also switches your room to it; Decorate →
+    /// Space switches between the ones you own.)
     @discardableResult
     func buy(_ kind: Treehouse.Kind) -> Bool {
-        guard house != nil, walletLoaded, !owns(kind), wallet.coins >= kind.price else { return false }
+        guard house != nil, walletLoaded, !owns(kind) else { return false }
+        guard wallet.coins >= kind.price else {
+            status = "You need \(kind.price - wallet.coins) more coins for the \(kind.name)"
+            return false
+        }
         var next = wallet
         next.coins -= kind.price
         next.bag[kind.bagKey] = 1
         saveWallet(next)
         purchases += 1
-        status = "The \(kind.name) is yours! Switch your room to it in Decorate → Space"
+        status = "The \(kind.name) is yours!"
         return true
+    }
+
+    // MARK: - Activities: chores that are mini-games (Mia's chores from the HTML game, 14 Nov)
+
+    /// When each chore was last done, by chore id (this player, this treehouse; kept on the phone).
+    @Published private(set) var choreDone: [String: Date] = [:]
+
+    private func choresKey(_ code: String) -> String { "chores_\(code)_\(uid)" }
+
+    private func loadChores(_ code: String) {
+        let saved = UserDefaults.standard.dictionary(forKey: choresKey(code)) as? [String: Double] ?? [:]
+        choreDone = saved.mapValues { Date(timeIntervalSince1970: $0) }
+    }
+
+    /// Every chore in this treehouse: the shared rooms' (big deck, café, reading nook), your own room's, and
+    /// watering each friend's plant in their room.
+    var chores: [Chore] {
+        guard let house else { return [] }
+        let roomIDs = Set(rooms.map(\.id))
+        var list: [Chore] = []
+        for game in Minigames.all {
+            let roomID: String
+            switch game.room {
+            case "deck": roomID = bigDeckRoomID
+            case "cafe": roomID = "cafe"
+            case "nook": roomID = "nook"
+            default: roomID = GameConfig.bedroomID(for: uid)          // "pod": your own room
+            }
+            guard roomIDs.contains(roomID) else { continue }
+            list.append(Chore(id: game.id, game: game, roomID: roomID, name: game.name, todo: game.todo,
+                              doneStatus: game.doneStatus))
+        }
+        if let plant = Minigames.game("plant") {
+            for member in house.members where member != uid {
+                let roomID = GameConfig.bedroomID(for: member)
+                guard roomIDs.contains(roomID) else { continue }
+                let name = house.name(of: member)
+                list.append(Chore(id: "plant_\(member)", game: plant, roomID: roomID, name: "Water \(name)'s plant",
+                                  todo: "\(name)'s plant looks thirsty", hint: plant.hint,
+                                  doneTitle: "\(name) will see you watered it!", doneStatus: "\(name)'s plant is watered"))
+            }
+        }
+        return list
+    }
+
+    func isReady(_ chore: Chore, at now: Date = Date()) -> Bool {
+        if GameConfig.allChoresReady { return true }
+        return ChoreClock.isReady(doneAt: choreDone[chore.id], now: now)
+    }
+
+    /// When a done chore turns up again (a few hours later, or the next morning if that's sooner).
+    func readyAgain(_ chore: Chore) -> Date? {
+        choreDone[chore.id].map { ChoreClock.readyAgain(doneAt: $0) }
+    }
+
+    func readyChores(in roomID: String? = nil, at now: Date = Date()) -> [Chore] {
+        chores.filter { (roomID == nil || $0.roomID == roomID) && isReady($0, at: now) }
+    }
+
+    /// Retired pieces waiting in your storage go back for their price.
+    private func refundRetired() {
+        let stored = wallet.bag.filter { ItemCatalog.retired.contains($0.key) && $0.value > 0 }
+        guard !stored.isEmpty, walletLoaded else { return }
+        var next = wallet
+        for (id, count) in stored {
+            next.bag[id] = 0
+            next.coins += (Treehouse.catalog.pieces[id]?.price ?? 0) * count
+        }
+        saveWallet(next)
+    }
+
+    /// Finished a mini-game: the chore is done for a while, and its coins are yours.
+    func completeChore(_ chore: Chore) {
+        guard let house else { return }
+        choreDone[chore.id] = Date()
+        UserDefaults.standard.set(choreDone.mapValues(\.timeIntervalSince1970), forKey: choresKey(house.id))
+        reward(coins: chore.reward)
+        status = "\(chore.doneStatus) · +\(chore.reward) coins"
+    }
+
+    // MARK: - Trying a piece before buying it (Shannon, 14 Nov)
+    //
+    // Tapping furniture in the Store puts it straight into the room you're in, on this phone only. Drag it around;
+    // the green check buys it and leaves it there, the red X takes it away again. Nothing is paid or saved before that.
+
+    struct TryOn: Equatable {
+        let type: String
+        let roomID: String
+        var col: Int
+        var row: Int
+        var surface: Surface
+        var flipped = false
+
+        var item: PlacedItem {
+            PlacedItem(id: HouseStore.tryOnID, roomID: roomID, type: type, surface: surface, col: col, row: row,
+                       rotation: flipped ? 1 : 0, placedBy: "", lastEditor: "")
+        }
+        var definition: ItemDefinition { ItemCatalog.item(type) ?? ItemCatalog.unknown }
+    }
+
+    static let tryOnID = "try-on"
+    @Published private(set) var tryOn: TryOn?
+
+    /// Put a piece from the Store into a room to try it. False if there's no room for it. `spot`: the terraces' spot
+    /// you tapped to open the Shop, where it goes if it fits there.
+    @discardableResult
+    func startTryOn(_ def: ItemDefinition, in room: Room, spot: Int? = nil) -> Bool {
+        guard house != nil, canEdit(room) else { return false }
+        tryOn = nil
+        let here = items(in: room.id)
+        // A bed on a bare deck goes in the corner the starter room leaves for it (the guide's first purchase).
+        let bedSpot = Treehouse.starterBedSpot
+        if Treehouse.isBed(def.id), Treehouse.isBareDeck(room),
+           GridLogic.canPlace(def, at: bedSpot, on: .floor, room: room, items: here) {
+            tryOn = TryOn(type: def.id, roomID: room.id, col: bedSpot.col, row: bedSpot.row, surface: .floor)
+            return true
+        }
+        guard let found = GridLogic.freeSpot(for: def, room: room, items: here, preferring: spot) else {
+            status = GridLogic.spots(in: room).isEmpty
+                ? "No free squares left in this room for the \(def.name.lowercased())"
+                : "No free spot left that fits the \(def.name.lowercased())"
+            return false
+        }
+        tryOn = TryOn(type: def.id, roomID: room.id, col: found.0.col, row: found.0.row, surface: found.1)
+        return true
+    }
+
+    func moveTryOn(to origin: GridPoint, on surface: Surface) {
+        guard var t = tryOn, let room = rooms.first(where: { $0.id == t.roomID }) else { return }
+        guard GridLogic.canPlace(t.definition, at: origin, on: surface, room: room,
+                                 items: items(in: room.id), ignoring: Self.tryOnID) else { return }
+        t.col = origin.col
+        t.row = origin.row
+        t.surface = surface
+        tryOn = t
+    }
+
+    func cancelTryOn() { tryOn = nil }
+
+    /// Mirror the piece being tried on (it's bought the way it faces).
+    func flipTryOn() { tryOn?.flipped.toggle() }
+
+    /// Buy the piece being tried on, and leave it right where it stands.
+    @discardableResult
+    func buyTryOn() -> Bool {
+        guard let t = tryOn, let house, let room = rooms.first(where: { $0.id == t.roomID }), canEdit(room) else { return false }
+        let def = t.definition
+        guard walletLoaded, wallet.coins >= def.price else {
+            status = "You need \(def.price - wallet.coins) more coins for the \(def.name.lowercased())"
+            return false
+        }
+        var next = wallet
+        next.coins -= def.price
+        saveWallet(next)
+        itemsRef(house.id, room.id).document().setData([
+            "type": def.id,
+            "surface": t.surface.rawValue,
+            "col": t.col,
+            "row": t.row,
+            "rotation": t.flipped ? 1 : 0,
+            "placedBy": uid,
+            "lastEditor": myName,
+            "updatedAt": FieldValue.serverTimestamp(),
+        ], completion: report)
+        tryOn = nil
+        purchases += 1
+        status = "Bought the \(def.name.lowercased())!"
+        return true
+    }
+
+    /// Furniture standing where a room no longer has floor (behind a bare deck's railing), that's cut off at the
+    /// side of the screen, or (terraces) that isn't in a spot moves to the nearest free spot. Only someone who can edit the room does it, when they come in.
+    func tidyFloor(of room: Room) {
+        guard let house else { return }
+        // Retired pieces you placed here (the loveseat): taken out, and their price back to you.
+        let retiredMine = (itemsByRoom[room.id] ?? []).filter { ItemCatalog.retired.contains($0.type) && $0.placedBy == uid }
+        if !retiredMine.isEmpty, walletLoaded {
+            var next = wallet
+            for item in retiredMine {
+                itemsRef(house.id, room.id).document(item.id).delete(completion: report)
+                next.coins += Treehouse.catalog.pieces[item.type]?.price ?? 0
+            }
+            saveWallet(next)
+        }
+        guard canEdit(room) else { return }
+        let floor = Treehouse.floorGrid(for: room)
+        var items = (itemsByRoom[room.id] ?? []).filter { !ItemCatalog.retired.contains($0.type) }
+        for item in items {
+            let behindRailing = item.surface == .floor && item.row + item.footprint.rows > floor.rows
+            let cutOff = !GridLogic.onScreen(item.definition, at: GridPoint(col: item.col, row: item.row),
+                                             on: item.surface, room: room)
+            // Terraces: a set placed before the spots (16 Nov) moves into the nearest free spot it fits.
+            let offSpot = item.surface == .floor && !GridLogic.spots(in: room).isEmpty
+                && !GridLogic.canPlace(item.definition, at: GridPoint(col: item.col, row: item.row), on: .floor,
+                                       room: room, items: items, ignoring: item.id)
+            guard behindRailing || cutOff || offSpot, ItemCatalog.item(item.type) != nil else { continue }
+            let others = items.filter { $0.id != item.id }
+            guard let spot = GridLogic.nearestSpot(for: item, room: room, items: others) else { continue }
+            itemsRef(house.id, room.id).document(item.id).updateData([
+                "col": spot.col, "row": spot.row, "lastEditor": myName, "updatedAt": FieldValue.serverTimestamp(),
+            ], completion: report)
+            if let i = items.firstIndex(where: { $0.id == item.id }) { items[i].col = spot.col; items[i].row = spot.row }
+        }
     }
 
     /// Switch your own room to a kind you own (nil = back to the room as painted on the tree).
@@ -514,6 +744,11 @@ final class HouseStore: ObservableObject {
         guard let house, room.kind == .bedroom, room.ownerID == uid else { return }
         if let kind, !owns(kind) { return }
         roomsRef(house.id).document(room.id).updateData(["space": kind?.id ?? ""], completion: report)
+        if kind == nil {                    // back to the bare deck: its floor is shallower
+            var bare = room
+            bare.space = ""
+            tidyFloor(of: bare)
+        }
     }
 
     /// Only I write my wallet, so the whole document is written each time (and shown right away).
@@ -537,6 +772,7 @@ final class HouseStore: ObservableObject {
         UserDefaults.standard.set(code, forKey: Self.lastHouseKey)
         loadingHouse = true
         coachStep = UserDefaults.standard.object(forKey: coachKey(code)) as? Int
+        loadChores(code)
         let houseDoc = housesRef.document(code)
 
         houseListeners.append(houseDoc.addSnapshotListener { [weak self] snap, error in
@@ -557,8 +793,17 @@ final class HouseStore: ObservableObject {
                     self.status = "You are no longer a member of house \(code)"
                     return
                 }
+                let firstLoad = self.house?.id != code
+                // A friend just moved in: their room grows on the tree.
+                if let old = self.house, old.id == house.id, house.members.count > old.members.count {
+                    Haptics.success()
+                    Sound.play("jg_movein")
+                }
                 self.house = house
                 self.loadingHouse = false
+                // The heartbeat's first write happens before the house has loaded (and is skipped), so
+                // write now: without it, friends saw a stand-in character for up to a minute.
+                if firstLoad { self.writePresence() }
                 self.ensureSharedRooms(in: code)
                 if self.status.hasPrefix("Starting") || self.status.hasPrefix("Create a house") {
                     self.status = self.isOwner ? "You are the owner" : "You are a member"
@@ -566,7 +811,7 @@ final class HouseStore: ObservableObject {
             }
         })
 
-        houseListeners.append(roomsRef(code).addSnapshotListener { [weak self] snap, error in
+        houseListeners.append(roomsRef(code).addSnapshotListener(includeMetadataChanges: true) { [weak self] snap, error in
             let rooms = snap?.documents.compactMap { Self.parseRoom(id: $0.documentID, $0.data()) } ?? []
             let fromServer = snap?.metadata.isFromCache == false
             Task { @MainActor in
@@ -576,6 +821,7 @@ final class HouseStore: ObservableObject {
                 self.listenToItems(of: rooms, house: code)
                 if fromServer { self.roomsFromServer = true }
                 self.ensureSharedRooms(in: code)
+                self.reclaimPlazaPieces()
                 // Self-healing: if my bedroom is missing (e.g. an older app version), create it.
                 if !self.checkedBedroom, fromServer {
                     self.checkedBedroom = true
@@ -603,6 +849,10 @@ final class HouseStore: ObservableObject {
                 if let data {
                     let bag = (data["bag"] as? [String: Any] ?? [:]).compactMapValues { ($0 as? NSNumber)?.intValue }
                     self.wallet = Wallet(coins: (data["coins"] as? NSNumber)?.intValue ?? Treehouse.catalog.startCoins, bag: bag)
+                    self.walletLoaded = true
+                    self.refundRetired()
+                    self.reclaimPlazaPieces()
+                    self.topUpForDemo()
                 } else {
                     self.wallet = Wallet(coins: Treehouse.catalog.startCoins)      // first time in this house
                 }
@@ -646,6 +896,7 @@ final class HouseStore: ObservableObject {
                     guard let self else { return }
                     if let error { self.handle(error); return }
                     self.itemsByRoom[roomID] = items
+                    if roomID == GameConfig.livingRoomID { self.reclaimPlazaPieces() }
                 }
             }
         }
@@ -661,6 +912,7 @@ final class HouseStore: ObservableObject {
         house = nil
         loadingHouse = false
         coachStep = nil
+        choreDone = [:]
         allRooms = []
         itemsByRoom = [:]
         presence = [:]
@@ -702,7 +954,15 @@ final class HouseStore: ObservableObject {
 
     private func coachKey(_ code: String) -> String { "coach_\(code)_\(uid)" }
 
-    /// A treehouse you just built or moved into starts the guide at step 1.
+    /// A new player (the guide not started yet) begins inside their own room, already furnished, not on the tree
+    /// (Shannon, 16 Nov). Called as the start screens finish; HouseView tries again if the room arrives later.
+    func enterOwnRoomIfNew() {
+        guard coachStep == 0, currentRoomID == nil,
+              let room = rooms.first(where: { $0.id == GameConfig.bedroomID(for: uid) }) else { return }
+        enterRoom(room.id)
+    }
+
+    /// A treehouse you just built or moved into starts the guide (step 0: it waits for a first tap).
     private func startCoach(in code: String) {
         UserDefaults.standard.set(0, forKey: coachKey(code))
     }
@@ -742,8 +1002,8 @@ final class HouseStore: ObservableObject {
             "name": name,
             "ownerID": owner,
             "theme": view,
-            "gridCols": Treehouse.grid.cols,
-            "gridRows": Treehouse.grid.rows,
+            "gridCols": Treehouse.catalog.views[view]?.cols ?? Treehouse.grid.cols,     // the terraces: 30 x 16
+            "gridRows": Treehouse.catalog.views[view]?.rows ?? Treehouse.grid.rows,
             "wallRows": GameConfig.wallRows,
             "loftRows": 0,
             "order": order,
@@ -752,15 +1012,17 @@ final class HouseStore: ObservableObject {
 
     /// Writes a room, then its starting furniture. (Two steps: the rules read the room
     /// document to check the furniture, so it has to exist first.)
-    /// Your own room starts empty, as in the onboarding design: you furnish it yourself
-    /// from the welcome gift (see createMyBedroom).
-    private func createRoom(_ ref: DocumentReference, fields: [String: Any], view: String, furnished: Bool = true) async throws {
+    /// Your own room starts furnished with Treehouse.starterRoom (see createMyBedroom); those pieces are yours.
+    /// A shared space's starting pieces belong to nobody, so they don't count as the founder's in the Shop.
+    private func createRoom(_ ref: DocumentReference, fields: [String: Any], view: String, furnished: Bool = true,
+                            items: [[String: Any]]? = nil) async throws {
         try await ref.setData(fields)
-        let starters = furnished ? Treehouse.starterItems(forView: view) : []
+        let starters = items ?? (furnished ? Treehouse.starterItems(forView: view) : [])
         guard !starters.isEmpty else { return }
+        let mine = (fields["ownerID"] as? String) == uid
         let batch = db.batch()
         for var item in starters {
-            item["placedBy"] = uid
+            item["placedBy"] = mine ? uid : ""
             item["lastEditor"] = myName
             item["updatedAt"] = FieldValue.serverTimestamp()
             batch.setData(item, forDocument: ref.collection("items").document())
@@ -781,14 +1043,53 @@ final class HouseStore: ObservableObject {
         checkedSharedRooms = true
         let existing = Set(allRooms.map(\.id))
         let missing = GameConfig.sharedRooms.enumerated().filter { !existing.contains($0.element.id) }
-        guard !missing.isEmpty else { return }
+        // An older treehouse: its big deck is the plaza, which can't be resized into the terraces, so they're added
+        // as their own room (it takes the plaza's place on the tree; see `rooms`).
+        let plaza = allRooms.first { $0.id == GameConfig.livingRoomID && $0.theme != Treehouse.terracesView }
+        let addTerraces = plaza != nil && !existing.contains(GameConfig.terracesRoomID)
+        guard !missing.isEmpty || addTerraces else { return }
         Task {
             do {
                 for (index, shared) in missing { try await createSharedRoom(shared, order: index, in: code) }
+                if addTerraces {
+                    try await createSharedRoom((GameConfig.terracesRoomID, Treehouse.terracesView, "The big deck"),
+                                               order: Int(plaza?.order ?? 0), in: code)
+                }
             } catch {
                 handle(error)
             }
         }
+    }
+
+    /// Debug builds only (GameConfig.demoCoins): once per treehouse, coins up to the demo amount.
+    private func topUpForDemo() {
+        let target = GameConfig.demoCoins
+        guard target > 0, walletLoaded, let house else { return }
+        let key = "demoCoinsGiven_\(house.id)_\(uid)"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        UserDefaults.standard.set(true, forKey: key)
+        guard wallet.coins < target else { return }
+        var next = wallet
+        next.coins = target
+        saveWallet(next)
+    }
+
+    /// An older treehouse that got the terraces: pieces you had placed on the old plaza go back to your storage.
+    /// (The plaza itself is only hidden; its starter furniture stays there.)
+    private func reclaimPlazaPieces() {
+        guard plazaReplaced, walletLoaded, let house else { return }
+        let mine = (itemsByRoom[GameConfig.livingRoomID] ?? []).filter {
+            $0.placedBy == uid && !reclaimedPlazaIDs.contains($0.id) && ItemCatalog.item($0.type) != nil
+        }
+        guard !mine.isEmpty else { return }
+        var next = wallet
+        for item in mine {
+            reclaimedPlazaIDs.insert(item.id)
+            itemsRef(house.id, GameConfig.livingRoomID).document(item.id).delete(completion: report)
+            next.bag[item.type] = next.count(item.type) + 1
+        }
+        saveWallet(next)
+        status = "The big deck is new! What you had placed there is back in your storage"
     }
 
     private func createMyBedroom(in code: String) async throws {
@@ -797,8 +1098,8 @@ final class HouseStore: ObservableObject {
         let view = try await freeBedroomView(in: code)
         try await createRoom(ref, fields: roomFields(kind: .bedroom, name: "Bedroom", owner: uid, view: view,
                                                      order: Date().timeIntervalSince1970),
-                             view: view, furnished: false)
-        // The welcome gift: a few pieces waiting in your storage (only the first time in this treehouse).
+                             view: view, items: Treehouse.starterRoomItems)      // the starter room, furnished
+        // Your coins (and any welcome gift: none since the room starts furnished), the first time in this treehouse.
         let mine = playersRef(code).document(uid)
         let hasWallet = try await mine.getDocument().exists
         if !hasWallet {
@@ -886,6 +1187,8 @@ final class HouseStore: ObservableObject {
     }
 
     private func handle(_ error: Error) {
+        Haptics.error()
+        Sound.play("ui_error")
         let ns = error as NSError
         if ns.domain == FirestoreErrorDomain, ns.code == 7 {            // PERMISSION_DENIED
             status = "Permission denied (are the new firestore.rules published? README Step 3)"

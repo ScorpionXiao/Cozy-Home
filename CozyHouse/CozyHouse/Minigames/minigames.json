@@ -1,0 +1,155 @@
+{
+ "source": "TreehouseV3/class-demo-v3.html",
+ "games": [
+  {
+   "id": "mop",
+   "name": "Mop the deck",
+   "room": "deck",
+   "reward": 55,
+   "short": "Drag the mop over the dirt",
+   "hint": "Drag the mop to clean the floor",
+   "todo": "Mopping needs doing",
+   "doneStatus": "The deck is sparkling",
+   "doneTitle": "thanks for mopping the deck!",
+   "notif": [
+    "Cleanup time!",
+    "The big deck could use a mop"
+   ]
+  },
+  {
+   "id": "leaves",
+   "name": "Catch the falling leaves",
+   "room": "deck",
+   "reward": 55,
+   "short": "Slide the basket to catch falling leaves",
+   "hint": "Slide the basket to catch the leaves",
+   "todo": "Leaves are falling",
+   "doneStatus": "Every leaf is in the basket",
+   "doneTitle": "the basket is full of leaves!",
+   "notif": [
+    "Leaves are falling!",
+    "Catch them on the big deck"
+   ]
+  },
+  {
+   "id": "lights",
+   "name": "Fix the fairy lights",
+   "room": "deck",
+   "reward": 65,
+   "short": "Repeat the pattern the lights blink",
+   "hint": "Watch the lights…",
+   "todo": "The fairy lights went out",
+   "doneStatus": "The lights are back on",
+   "doneTitle": "the deck is glowing again!",
+   "notif": [
+    "The lights went out!",
+    "Fix the fairy lights on the deck"
+   ]
+  },
+  {
+   "id": "bed",
+   "name": "Make the bed",
+   "room": "pod",
+   "reward": 50,
+   "short": "Pull up the quilt, fluff the pillow, put the bunny back",
+   "hint": "Pull the quilt up to the pillow",
+   "todo": "Your bed is unmade",
+   "doneStatus": "Bed made, nice and cozy",
+   "doneTitle": "cozy! your bed is made.",
+   "notif": [
+    "Rise and shine!",
+    "Your bed could use making"
+   ]
+  },
+  {
+   "id": "plant",
+   "name": "Water the plant",
+   "room": "pod",
+   "reward": 50,
+   "short": "Hold the watering can over the plant",
+   "hint": "Hold the spout above the plant",
+   "todo": "Your plant looks thirsty",
+   "doneStatus": "Plant is watered",
+   "doneTitle": "looking lively again!",
+   "notif": [
+    "Thirsty plant!",
+    "Your monstera could use water"
+   ]
+  },
+  {
+   "id": "laundry",
+   "name": "Fold the laundry",
+   "room": "pod",
+   "reward": 55,
+   "short": "Swipe to fold each shirt",
+   "hint": "Swipe right to fold the sleeve in",
+   "todo": "Clean laundry to fold",
+   "doneStatus": "Laundry folded",
+   "doneTitle": "neat stack! laundry's done.",
+   "notif": [
+    "Laundry's dry!",
+    "Fold it in your peach pod"
+   ]
+  },
+  {
+   "id": "dishes",
+   "name": "Wash the dishes",
+   "room": "cafe",
+   "reward": 60,
+   "short": "Scrub the smudges off each dish",
+   "hint": "Scrub the plate until it shines",
+   "todo": "Dishes in the sink",
+   "doneStatus": "Dishes done",
+   "doneTitle": "squeaky clean!",
+   "notif": [
+    "Dishes are piling up",
+    "Give the café a hand"
+   ]
+  },
+  {
+   "id": "order",
+   "name": "Make Lisa's usual",
+   "room": "cafe",
+   "reward": 65,
+   "short": "Tap the ingredients in the ticket's order",
+   "hint": "Follow Lisa's ticket: espresso first",
+   "todo": "Lisa left an order",
+   "doneStatus": "Lisa's drink is on the table",
+   "doneTitle": "lisa's usual is on the table!",
+   "notif": [
+    "Lisa left an order",
+    "Make the usual at the café"
+   ]
+  },
+  {
+   "id": "books",
+   "name": "Put the books back",
+   "room": "nook",
+   "reward": 60,
+   "short": "Drag each book into its gap on the shelf",
+   "hint": "Drag each book into its gap on the shelf",
+   "todo": "Books left on the floor",
+   "doneStatus": "The shelf is tidy",
+   "doneTitle": "the shelf is tidy again!",
+   "notif": [
+    "Books on the floor",
+    "Tidy up the reading nook"
+   ]
+  },
+  {
+   "id": "bunnies",
+   "name": "Shoo the dust bunnies",
+   "room": "nook",
+   "reward": 50,
+   "short": "Tap the dust bunnies as they peek out",
+   "hint": "Tap the dust bunnies when they peek out",
+   "todo": "Dust bunnies are back",
+   "doneStatus": "Not a dust bunny in sight",
+   "doneTitle": "no more dust bunnies!",
+   "notif": [
+    "Something fluffy moved…",
+    "Dust bunnies in the reading nook"
+   ]
+  }
+ ]
+}

@@ -1,5 +1,6 @@
 import SwiftUI
 import FirebaseCore
+import FirebaseAuth
 
 @main
 struct CozyHouseApp: App {
@@ -16,6 +17,15 @@ struct CozyHouseApp: App {
         } else {
             firebaseReady = false
         }
+        #if DEBUG
+        // Debug builds only: launch with `-freshPlayer` to start as a brand-new player on this phone, for user testing
+        // (Shannon, 17 Nov). Signs out (the sign-in survives deleting the app) and clears this phone's saved settings
+        // (character, nickname, last treehouse, guide). Nothing online is deleted; the old player stays where it was.
+        if firebaseReady, ProcessInfo.processInfo.arguments.contains("-freshPlayer") {
+            try? Auth.auth().signOut()
+            if let id = Bundle.main.bundleIdentifier { UserDefaults.standard.removePersistentDomain(forName: id) }
+        }
+        #endif
         _store = StateObject(wrappedValue: HouseStore())
     }
 
@@ -53,16 +63,21 @@ struct RootView: View {
 
     private var needsHome: Bool { store.house == nil && !store.loadingHouse }
 
+    /// True while the game itself (HouseView) is on screen; it picks its own music then.
+    private var inHouse: Bool {
+        entered && !store.editingCharacter && !(inFlow || store.addingHouse || needsHome) && store.house != nil
+    }
+
     var body: some View {
         ZStack {
             if !entered {
                 SplashView {
-                    inFlow = store.myLook == nil || needsHome
+                    inFlow = store.myLook?.preset == nil || needsHome
                     entered = true
                 }
                 .transition(.opacity)
             } else if store.editingCharacter {
-                // "Change my character" from My treehouses.
+                // "Change my character" from House settings (or My treehouses, when GameConfig.multipleTrees is on).
                 CharacterCreatorView(look: store.myLook ?? AvatarLook(), name: store.myLook == nil ? "" : store.myName,
                                      onBack: { store.editingCharacter = false }) { look, name in
                     store.setNickname(name)
@@ -71,10 +86,11 @@ struct RootView: View {
                 }
                 .transition(.opacity)
             } else if inFlow || store.addingHouse || needsHome {
-                OnboardingFlow(start: store.myLook == nil ? .character : .choose,
+                OnboardingFlow(start: store.myLook?.preset == nil ? .character : .choose,
                                canCancel: store.addingHouse && store.house != nil,
                                onFinish: {
                                    store.addingHouse = false
+                                   store.enterOwnRoomIfNew()       // a new player starts in their own room
                                    inFlow = false
                                },
                                onCancel: {
@@ -96,5 +112,8 @@ struct RootView: View {
         .animation(.easeInOut(duration: 0.3), value: store.editingCharacter)
         .animation(.easeInOut(duration: 0.3), value: store.addingHouse)
         .task { await store.start() }
+        .onChange(of: inHouse, initial: true) { _, inside in
+            if !inside { Sound.music(.title) }
+        }
     }
 }

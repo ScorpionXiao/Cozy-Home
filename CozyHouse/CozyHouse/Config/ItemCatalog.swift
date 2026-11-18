@@ -18,15 +18,21 @@ struct ItemDefinition: Identifiable, Equatable {
     let name: String
     let footprint: GridSize           // squares covered: cols across x rows deep (wall pieces: 1 x 1)
     let layer: ItemLayer
-    let width: CGFloat                // real width in metres; the picture is drawn this wide
+    let width: CGFloat                // width in the room, metres (the design's × furnitureScale); drawn this wide
     let assetName: String             // picture in Assets.xcassets/Treehouse
     let price: Int
+    var preferredSpot: GridPoint? = nil   // where a new one goes first, if free (catalog "at")
 }
 
 enum ItemCatalog {
+    /// Pieces taken out of the game (Shannon, 15 Nov: the loveseat made the room's proportions confusing; 16 Nov: she
+    /// didn't like the plain lantern post on the big deck). They aren't sold or drawn, and anyone who had one gets its
+    /// price back (HouseStore.refundRetired / tidyFloor).
+    static let retired: Set<String> = ["sofa_green", "pl_lantern_post"]
+
     /// Every piece, in Store-aisle order.
     static let all: [ItemDefinition] = {
-        let pieces = Treehouse.catalog.pieces
+        let pieces = Treehouse.catalog.pieces.filter { !retired.contains($0.key) }
         var order: [String] = []
         for aisle in Treehouse.catalog.aisles {
             for id in aisle.pieces where !order.contains(id) && pieces[id] != nil { order.append(id) }
@@ -53,8 +59,9 @@ enum ItemCatalog {
 
     private static func definition(id: String, _ p: TreeCatalog.Piece) -> ItemDefinition {
         let layer: ItemLayer = p.kind == "wall" ? .wall : (p.kind == "rug" ? .rug : .floor)
-        let size = layer == .wall ? GridSize(cols: 1, rows: 1) : GridSize(cols: max(p.cols, 1), rows: max(p.rows, 1))
-        return ItemDefinition(id: id, name: p.name, footprint: size, layer: layer,
-                              width: CGFloat(p.w), assetName: p.img, price: p.price)
+        // Drawn and placed at Treehouse.furnitureScale of the design's size (see there).
+        return ItemDefinition(id: id, name: p.name, footprint: Treehouse.footprint(of: p), layer: layer,
+                              width: CGFloat(p.w * Treehouse.furnitureScale), assetName: p.img, price: p.price,
+                              preferredSpot: p.at.flatMap { $0.count == 2 ? GridPoint(col: $0[0], row: $0[1]) : nil })
     }
 }

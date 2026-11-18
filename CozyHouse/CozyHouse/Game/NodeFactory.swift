@@ -27,6 +27,24 @@ enum NodeFactory {
     /// Floor squares, shown while decorating. Blocked squares (the café counter) are tinted.
     static func gridLines(camera: RoomCamera, grid: GridSize, blocked: Set<GridPoint>) -> SKNode {
         let node = SKNode()
+        if camera.isMultiFloor {
+            // Terraces: an outline round each real square, each on its own terrace (most of the grid isn't floor).
+            // With spots, only the squares outside them: those are for little things; the scene draws the spots.
+            let spots = camera.spots
+            let path = CGMutablePath()
+            for r in 0..<grid.rows {
+                for c in 0..<grid.cols where !blocked.contains(GridPoint(col: c, row: r))
+                    && !spots.contains(where: { $0.contains(GridPoint(col: c, row: r)) }) {
+                    let q = camera.floorQuad(col: c, row: r, cols: 1, rows: 1)
+                    path.addLines(between: q + [q[0]])
+                }
+            }
+            let lines = SKShapeNode(path: path)
+            lines.strokeColor = SKColor(white: 1, alpha: 0.6)
+            lines.lineWidth = 1.5
+            node.addChild(lines)
+            return node
+        }
         for cell in blocked where cell.col < grid.cols && cell.row < grid.rows {
             let quad = shape(camera.floorQuad(col: cell.col, row: cell.row, cols: 1, rows: 1),
                              fill: SKColor(white: 0, alpha: 0.12))
@@ -66,7 +84,7 @@ enum NodeFactory {
         }
 
         let aspect = image.size.height / max(image.size.width, 1)
-        let width = def.width * camera.unitsPerMetre(atZ: a.z)
+        let width = def.width * camera.unitsPerMetre(atX: a.x, z: a.z)
         var height = width * aspect
         if def.layer == .rug { height *= 0.7 }
 
@@ -81,6 +99,43 @@ enum NodeFactory {
         if item.isFlipped { sprite.xScale = -1 }
         node.addChild(sprite)
         node.position = camera.point(x: a.x, y: y, z: a.z)
+        return node
+    }
+
+    /// A spot for a group set (the terraces): a soft cream outline with a + while it's empty. `glow`: the set you're
+    /// placing fits here (brighter, glowing). `dim`: you're placing a set that doesn't fit here.
+    static func spotNode(_ spot: TreeCatalog.View.Spot, camera: RoomCamera, glow: Bool, dim: Bool) -> SKNode {
+        let node = SKNode()
+        let q = camera.quad(of: spot)
+        let cream = SKColor(red: 1, green: 0.97, blue: 0.86, alpha: 1)
+        let outline = shape(q, fill: SKColor(white: 1, alpha: glow ? 0.3 : dim ? 0.05 : 0.16))
+        outline.strokeColor = cream.withAlphaComponent(glow ? 1 : dim ? 0.3 : 0.8)
+        outline.lineWidth = glow ? 5 : 3.5
+        outline.lineJoin = .round
+        if glow { outline.glowWidth = 5 }
+        node.addChild(outline)
+        let m = camera.middle(of: spot)
+        let arm = min(max(abs(q[1].x - q[0].x) * 0.07, 12), 26)
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: m.x - arm, y: m.y))
+        path.addLine(to: CGPoint(x: m.x + arm, y: m.y))
+        path.move(to: CGPoint(x: m.x, y: m.y - arm * 0.6))
+        path.addLine(to: CGPoint(x: m.x, y: m.y + arm * 0.6))
+        let plus = SKShapeNode(path: path)
+        plus.strokeColor = SKColor(white: 1, alpha: glow ? 1 : dim ? 0.3 : 0.85)
+        plus.lineWidth = 6
+        plus.lineCap = .round
+        node.addChild(plus)
+        return node
+    }
+
+    /// Outline of the spot a set stands in (green = fine, red = taken).
+    static func spotHighlight(_ spot: TreeCatalog.View.Spot, camera: RoomCamera, valid: Bool) -> SKNode {
+        let color = valid ? SKColor(hex: "#7FD17F") : SKColor(hex: "#E5533D")
+        let node = shape(camera.quad(of: spot), fill: color.withAlphaComponent(0.3))
+        node.strokeColor = color
+        node.lineWidth = 4
+        node.lineJoin = .round
         return node
     }
 
@@ -111,7 +166,7 @@ enum NodeFactory {
     /// Origin = feet; the scene rescales it as it walks (see RoomScene).
     static func characterNode(look: TreeCatalog.Look, avatar: AvatarLook? = nil, name: String, camera: RoomCamera) -> SKNode {
         let node = SKNode()
-        let width = CGFloat(avatar == nil ? look.w : avatarWidth) * camera.unitsPerMetre(atZ: 0)
+        let width = CGFloat(avatar == nil ? look.w : avatarWidth) * camera.referenceUnitsPerMetre
         let shadow = SKShapeNode(ellipseOf: CGSize(width: width * 0.7, height: width * 0.16))
         shadow.fillColor = SKColor(white: 0, alpha: 0.15)
         shadow.strokeColor = .clear
@@ -127,15 +182,13 @@ enum NodeFactory {
             top = sprite.size.height
         }
 
-        // Name tag in the onboarding look: Quicksand, brown on cream, thin honey edge.
-        _ = OB.text(1)                                  // makes sure the onboarding fonts are registered
-        let tagFont = UIFont(name: "QuicksandLight-SemiBold", size: 12) != nil ? "QuicksandLight-SemiBold" : "AvenirNext-Bold"
+        let tagBase = CGFloat(0.64) * camera.referenceUnitsPerMetre
         let label = SKLabelNode(text: name)
-        label.fontName = tagFont
-        label.fontSize = width * 0.2
-        label.fontColor = SKColor(hex: "#996C42")
+        label.fontName = "AvenirNext-Bold"
+        label.fontSize = tagBase * 0.2
+        label.fontColor = SKColor(hex: "#3B3D40")
         label.verticalAlignmentMode = .center
-        let tagH = width * 0.3
+        let tagH = tagBase * 0.3
         label.position = CGPoint(x: 0, y: top + tagH / 2 + 6)
         let tag = SKShapeNode(rect: CGRect(x: -label.frame.width / 2 - 14, y: top + 6,
                                            width: label.frame.width + 28, height: tagH), cornerRadius: tagH / 2)
@@ -149,9 +202,12 @@ enum NodeFactory {
 
     static let characterBodyName = "body"
 
-    /// How wide a character from the creator is in a room, in metres (their heads are a bit bigger
-    /// than the design's three, so they come out about the same height).
-    static let avatarWidth = 0.64
+    /// How wide a character's picture is in a room, in metres. 0.8 (Shannon, 15 Nov: "a little bit bigger"): they stand
+    /// about 0.94 m tall, next to the design's furniture at its own size. (Was 0.64, about 0.75 m.)
+    static let avatarWidth = 0.8
+    /// About how far a character reaches either side of where it stands, in metres (the widest, Clip's bob,
+    /// fills 0.89 of the picture's width).
+    static let avatarHalfReach = avatarWidth * 0.45
 
     /// The picture for a character's pose. Names in Assets.xcassets/Treehouse, for each character
     /// (`c2_you`, `c2_lisa`, `c2_jo`):
@@ -169,6 +225,15 @@ enum NodeFactory {
     /// the puzzled face for thinking, no face for the back view, and the front view for both sides
     /// (mirrored when walking left) until side pictures of the layers exist.
     static func characterArt(look: TreeCatalog.Look, avatar: AvatarLook? = nil, pose: CharacterPose) -> (image: UIImage?, mirrored: Bool) {
+        if let avatar, avatar.preset != nil {
+            // A ready-made character has its own back and side pictures: nothing is mirrored.
+            switch pose {
+            case .front, .thinking: return (AvatarArt.image(avatar), false)
+            case .back: return (AvatarArt.image(avatar, .back), false)
+            case .sideLeft: return (AvatarArt.image(avatar, .left), false)
+            case .sideRight: return (AvatarArt.image(avatar, .right), false)
+            }
+        }
         if let avatar {
             switch pose {
             case .front, .sideRight: return (AvatarArt.image(avatar), false)

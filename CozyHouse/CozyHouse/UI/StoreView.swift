@@ -1,14 +1,20 @@
 import SwiftUI
 
-/// The Store sheet, laid out like the v3 demo: a "Store" tab on top, your coins and a close
-/// button, the aisles down the left, and the shelves on the right (three cards across, one
-/// section per aisle). Tap a card and the buy bar slides up.
+/// The Shop: a short drawer along the bottom (Shannon, 15 Nov), so the room stays in view. "Shop", your coins and ✕ on
+/// top; the aisles as a row of chips (Spaces first, then the furniture aisles); and one row of the aisle's pieces
+/// scrolling sideways. Both rows scroll inside the drawer's border, never under it.
 ///
-/// Spaces come first (kinds of room, bought once), then the furniture aisles from the catalog.
-/// Furniture you buy goes to your storage and shows up in Decorate.
+/// Tap furniture and the drawer closes and puts it in your room to try (HouseView.tryOn): move it, then the green check
+/// buys it, or ✕ takes it away and opens the drawer again where you were. Spaces (kinds of room, bought once) work the
+/// same way on the tree (HouseView.trySpace): your deck shows the space, with ✕ and ✓ above it.
 struct StoreView: View {
     @EnvironmentObject var store: HouseStore
     var onClose: () -> Void
+    var onTryOn: (ItemDefinition) -> Void = { _ in }
+    var onTrySpace: (Treehouse.Kind) -> Void = { _ in }
+    /// Opened on the big deck's terraces: only the group sets drawn for them (Shannon, 16 Nov). Everywhere else the
+    /// group sets aren't sold.
+    var terraces = false
 
     /// One thing on a shelf: a kind of space or a piece of furniture.
     private enum Ware: Identifiable, Equatable {
@@ -48,12 +54,23 @@ struct StoreView: View {
         var id: String { name }
     }
 
-    private static let aisles: [Aisle] =
+    /// The kinds of space (Peach Pod, Cottage...) are the first chip, then the furniture aisles (Shannon, 15 Nov evening;
+    /// that morning Spaces was last).
+    private static let allAisles: [Aisle] =
         [Aisle(name: "Spaces", icon: "c2s_kind_mushroom", wares: Treehouse.kinds.map { .kind($0) })]
         + ItemCatalog.aisles.map { Aisle(name: $0.name, icon: $0.icon, wares: $0.items.map { .piece($0) }) }
 
-    @State private var aisle: String? = StoreView.aisles.first?.id
-    @State private var pick: Ware?
+    /// The Shop opens on the first furniture aisle (Beds), not on Spaces: the guide says "tap a piece and it pops into
+    /// your room to try", and spaces are bought with the buy bar instead.
+    private var aisles: [Aisle] {
+        Self.allAisles.filter { Treehouse.terracesAisles.contains($0.name) == terraces }
+    }
+    private var opening: Aisle { aisles.first { $0.name != "Spaces" } ?? aisles[0] }
+
+    /// Which aisle and which piece the drawer was showing: kept by HouseView, so the drawer opens again exactly where
+    /// the player left it (after trying a piece and tapping ✕).
+    @Binding var aisle: String?
+    @Binding var scrolledTo: String?
 
     // Rumik's onboarding colours (see TreeStyle.swift): a light honey sheet with cream cards.
     private let brown = TH.brown
@@ -61,112 +78,113 @@ struct StoreView: View {
     private let paper = TH.panel
     private let accent = TH.brown
 
+    private var current: Aisle { aisles.first { $0.id == aisle } ?? opening }
+
+    /// A short drawer along the bottom (Shannon, 15 Nov: option A), so the room stays in view while shopping: the
+    /// aisles as chips in a row, and one row of the aisle's pieces scrolling sideways (the next card peeks in).
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            // The "Store" tab sticking up from the sheet's top-left corner.
-            Text("Store")
-                .font(OB.title(26))
-                .foregroundStyle(brown)
-                .padding(.horizontal, 24).padding(.top, 14).padding(.bottom, 6)
-                .background(UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24).fill(paper))
-                .offset(y: 2)
-                .zIndex(1)
-
-            VStack(spacing: 0) {
-                HStack(spacing: 8) {
-                    Spacer()
-                    CoinPill(coins: store.wallet.coins)
-                    Button(action: onClose) {
-                        Image(systemName: "xmark").font(.system(size: 14, weight: .bold)).foregroundStyle(brown)
-                            .frame(width: 32, height: 32)
-                            .background(Circle().fill(TH.card))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Close")
+        VStack(alignment: .leading, spacing: 8) {
+            Capsule().fill(Color(hex: "#DDCDB4")).frame(width: 40, height: 5).frame(maxWidth: .infinity)
+            HStack(spacing: 8) {
+                Text("Shop").font(.system(size: 21, weight: .heavy, design: .rounded)).foregroundStyle(brown)
+                Spacer()
+                CoinPill(coins: store.wallet.coins, scale: 0.8)
+                Button {
+                    Sound.play("ui_sheet_down")
+                    onClose()
+                } label: {
+                    Image(systemName: "xmark").font(.system(size: 15, weight: .bold)).foregroundStyle(brown)
+                        .frame(width: 32, height: 32)
                 }
-                .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 10)
-
-                HStack(spacing: 0) {
-                    aisleList
-                    Rectangle().fill(wood).frame(width: 2)
-                    shelves
-                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close the Shop")
             }
-            .background(UnevenRoundedRectangle(topTrailingRadius: 26).fill(paper).shadow(color: TH.shadow, radius: 12, y: -4))
-            .overlay(alignment: .bottom) {
-                if let pick {
-                    buyBar(pick)
-                        .padding(14)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-            }
-            .animation(.easeOut(duration: 0.2), value: pick)
+            .padding(.horizontal, 16)
+            aisleChips
+            shelf
         }
+        .padding(.top, 8).padding(.bottom, 12)
+        .background(
+            UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24)
+                .fill(paper)
+                .overlay(UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24).strokeBorder(wood, lineWidth: 2.5))
+                .padding(.bottom, -40)
+                .ignoresSafeArea(edges: .bottom))
     }
 
-    // MARK: Aisles (left)
+    // MARK: Aisles (a row of chips)
 
-    private var aisleList: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(spacing: 6) {
-                ForEach(Self.aisles) { a in
-                    Button { withAnimation { aisle = a.id } } label: {
-                        VStack(spacing: 4) {
-                            picture(a.icon).frame(width: 56, height: 40)
-                            Text(a.name).font(OB.text(13))
-                        }
-                        .foregroundStyle(aisle == a.id ? brown : TH.soft)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
-                        .background(RoundedRectangle(cornerRadius: 14).fill(aisle == a.id ? TH.card : .clear))
-                        .overlay(alignment: .leading) {
-                            if aisle == a.id {
-                                Capsule().fill(brown).frame(width: 4).padding(.vertical, 8).offset(x: -7)
+    private var aisleChips: some View {
+        ScrollViewReader { reader in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 7) {
+                    ForEach(aisles) { a in
+                        let on = a.id == current.id
+                        Button {
+                            Haptics.selection()
+                            Sound.play("ui_tab")
+                            withAnimation(.easeOut(duration: 0.2)) { aisle = a.id; scrolledTo = nil }
+                        } label: {
+                            HStack(spacing: 5) {
+                                picture(a.icon).frame(width: 24, height: 22)
+                                Text(a.name).font(.system(size: 13, weight: .heavy, design: .rounded))
                             }
+                            .foregroundStyle(on ? Color(hex: "#D9653B") : brown)
+                            .padding(.leading, 7).padding(.trailing, 12).frame(height: 34)
+                            .background(Capsule().fill(on ? Color(hex: "#F7DFCB") : Color(hex: "#FFFDF7")))
+                            .overlay(Capsule().strokeBorder(on ? Color(hex: "#D9653B") : Color(hex: "#D9C4A3"), lineWidth: 2))
                         }
+                        .buttonStyle(.plain)
+                        .id(a.id)
                     }
-                    .buttonStyle(.plain)
                 }
+                .padding(.horizontal, Self.rowInset)
             }
-            .padding(.leading, 14).padding(.trailing, 8).padding(.bottom, 24)
+            .insideBorder()
+            .onAppear { reader.scrollTo(current.id, anchor: .center) }
         }
-        .frame(width: 102)
     }
 
-    // MARK: Shelves (right)
+    /// Where the two sideways rows start: lined up with "Shop" (16 pt in) once `insideBorder` has taken its 12.
+    private static let rowInset: CGFloat = 4
 
-    private var shelves: some View {
-        ScrollView(showsIndicators: false) {
-            LazyVStack(alignment: .leading, spacing: 18) {
-                ForEach(Self.aisles) { a in
-                    VStack(alignment: .leading, spacing: 14) {
-                        Text(a.name)
-                            .font(OB.title(22))
-                            .foregroundStyle(brown)
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 18) {
-                            ForEach(a.wares) { ware in card(ware) }
-                        }
-                        THLine().stroke(wood, style: StrokeStyle(lineWidth: 2, dash: [6, 5])).frame(height: 2).padding(.top, 6)
-                    }
-                    .id(a.id)
+    // MARK: The aisle's pieces (one row, sideways)
+
+    private var shelf: some View {
+        ScrollViewReader { reader in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(current.wares) { ware in card(ware).frame(width: 98).id(ware.id) }
                 }
+                .scrollTargetLayout()
+                .padding(.horizontal, Self.rowInset)
             }
-            .scrollTargetLayout()
-            .padding(.leading, 16).padding(.trailing, 16).padding(.top, 4)
-            .padding(.bottom, pick == nil ? 28 : 108)
+            .scrollPosition(id: $scrolledTo, anchor: .leading)
+            .insideBorder()
+            .onAppear {
+                // Back where the player left it (the binding alone doesn't scroll a row that's only just appeared).
+                guard let id = scrolledTo else { return }
+                DispatchQueue.main.async { reader.scrollTo(id, anchor: .leading) }
+            }
         }
-        // The aisle list follows the shelf as it scrolls, and tapping an aisle jumps to it.
-        .scrollPosition(id: $aisle, anchor: .top)
+        .frame(height: 132)
+        .id(current.id)                     // a fresh row (from its start) for each aisle
     }
 
     private func card(_ ware: Ware) -> some View {
-        Button { pick = pick == ware ? nil : ware } label: {
-            VStack(spacing: 6) {
-                RoundedRectangle(cornerRadius: 18)
-                    .fill(pick == ware ? TH.butter : TH.card)
-                    .aspectRatio(1, contentMode: .fit)
-                    .overlay(picture(ware.picture).padding(12))
-                    .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(pick == ware ? wood : .clear, lineWidth: 3))
+        Button {
+            Haptics.selection()
+            Sound.play("ui_pop")
+            switch ware {
+            case .piece(let def): onTryOn(def)
+            case .kind(let k): onTrySpace(k)
+            }
+        } label: {
+            VStack(spacing: 3) {
+                RoundedRectangle(cornerRadius: 14)
+                    .fill(Color(hex: "#F5E4CF"))
+                    .frame(height: 84)
+                    .overlay(picture(ware.picture).padding(8))
                     .overlay(alignment: .topTrailing) {
                         if let badge = badge(ware) {
                             Text(badge)
@@ -178,12 +196,11 @@ struct StoreView: View {
                         }
                     }
                 Text(ware.name)
-                    .font(OB.title(12.5, heavy: false))
-                    .multilineTextAlignment(.center)
-                    .lineLimit(2)
+                    .font(.system(size: 11.5, weight: .heavy, design: .rounded))
+                    .lineLimit(1).minimumScaleFactor(0.75)
                 HStack(spacing: 4) {
-                    CoinDot(size: 13)
-                    Text("\(ware.price)").font(OB.title(13))
+                    CoinDot(size: 12)
+                    Text("\(ware.price)").font(.system(size: 12.5, weight: .heavy, design: .rounded))
                 }
             }
             .foregroundStyle(brown)
@@ -201,54 +218,6 @@ struct StoreView: View {
         }
     }
 
-    // MARK: Buy bar
-
-    private func buyBar(_ ware: Ware) -> some View {
-        let owned: Bool = { if case .kind(let k) = ware { return store.owns(k) } else { return false } }()
-        let short = ware.price - store.wallet.coins
-        let can = !owned && short <= 0 && store.walletLoaded
-        return HStack(spacing: 12) {
-            picture(ware.picture).frame(width: 44, height: 40)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(ware.name).font(OB.title(15)).foregroundStyle(brown).lineLimit(1)
-                Text(note(ware, owned: owned))
-                    .font(OB.text(11.5)).foregroundStyle(TH.soft).lineLimit(2)
-            }
-            Spacer(minLength: 0)
-            Button { buy(ware) } label: {
-                HStack(spacing: 6) {
-                    if can { CoinDot(size: 13) }
-                    Text(owned ? "Yours" : (short > 0 ? "Need \(short) more" : "\(ware.price) · Buy"))
-                        .font(OB.title(14)).padding(.top, 2)
-                }
-                .foregroundStyle(can ? TH.butter : TH.card)
-                .padding(.horizontal, 14).frame(height: 40)
-                .background(RoundedRectangle(cornerRadius: 15).fill(can ? accent : TH.off))
-            }
-            .buttonStyle(.plain)
-            .disabled(!can)
-        }
-        .padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 10)
-        .thCard(radius: 20)
-    }
-
-    private func note(_ ware: Ware, owned: Bool) -> String {
-        switch ware {
-        case .kind:
-            return owned ? "Yours: switch to it in Decorate → Space" : "A whole room: its inside wall and its outside"
-        case .piece(let d):
-            let n = store.ownCount(d)
-            return n > 0 ? "You have \(n)" : "Goes to your storage"
-        }
-    }
-
-    private func buy(_ ware: Ware) {
-        switch ware {
-        case .kind(let k): store.buy(k)
-        case .piece(let d): store.buy(d)
-        }
-    }
-
     @ViewBuilder
     private func picture(_ name: String) -> some View {
         if let image = NodeFactory.image(named: name) {
@@ -259,39 +228,86 @@ struct StoreView: View {
     }
 }
 
-/// The gold coin from the design.
+/// A small gold coin, for prices on cards and buttons.
+/// A sideways row inside the Shop drawer: it scrolls within 12 pt of the drawer's edges and fades out just before them,
+/// so chips and cards never run under the drawer's border (Shannon, 15 Nov evening).
+private struct InsideBorder: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .clipped()
+            .mask(HStack(spacing: 0) {
+                LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing).frame(width: 10)
+                Rectangle()
+                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 10)
+            })
+            .padding(.horizontal, 12)
+    }
+}
+
+private extension View {
+    func insideBorder() -> some View { modifier(InsideBorder()) }
+}
+
 struct CoinDot: View {
     var size: CGFloat = 14
+    var body: some View { GoldCoin().frame(width: size, height: size) }
+}
+
+/// The gold coin with a sparkle from Shannon's treehouse design (12 Nov, `make_demo_v3.py`): a gold ring with a brown
+/// outline, a lighter disc, a four-point sparkle and a little highlight. Drawn on a 40 × 40 grid, scaled to fit.
+struct GoldCoin: View {
     var body: some View {
-        Circle().fill(Color(hex: "#F2C24E"))
-            .overlay(Circle().strokeBorder(Color(hex: "#9A6A2A"), lineWidth: 1.5))
-            .frame(width: size, height: size)
+        Canvas { ctx, size in
+            let k = min(size.width, size.height) / 40
+            func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * k, y: y * k) }
+            func circle(_ r: CGFloat) -> Path { Path(ellipseIn: CGRect(x: (20 - r) * k, y: (20 - r) * k, width: 2 * r * k, height: 2 * r * k)) }
+            ctx.fill(circle(18.2), with: .color(Color(hex: "#F2C24E")))
+            ctx.stroke(circle(18.2), with: .color(Color(hex: "#5A3D29")), lineWidth: 2.6 * k)
+            ctx.fill(circle(12.6), with: .color(Color(hex: "#F7D06A")))
+            ctx.stroke(circle(12.6), with: .color(Color(hex: "#C99230")), lineWidth: 1.6 * k)
+            var star = Path()
+            star.move(to: p(20, 11.5))
+            star.addCurve(to: p(28.5, 20), control1: p(21, 17), control2: p(23, 19))
+            star.addCurve(to: p(20, 28.5), control1: p(23, 21), control2: p(21, 23))
+            star.addCurve(to: p(11.5, 20), control1: p(19, 23), control2: p(17, 21))
+            star.addCurve(to: p(20, 11.5), control1: p(17, 19), control2: p(19, 17))
+            star.closeSubpath()
+            ctx.fill(star, with: .color(Color(hex: "#FFF6D2")))
+            ctx.stroke(star, with: .color(Color(hex: "#C99230")), style: StrokeStyle(lineWidth: 1.2 * k, lineJoin: .round))
+            var shine = Path()
+            shine.addArc(center: p(20, 20), radius: 11 * k, startAngle: .degrees(-155), endAngle: .degrees(-118), clockwise: false)
+            ctx.stroke(shine, with: .color(Color(hex: "#FFF2B8")), style: StrokeStyle(lineWidth: 2 * k, lineCap: .round))
+        }
     }
 }
 
-/// Your coins, as shown at the top right of the tree, the rooms and the Store.
+/// Your coins: the big gold coin overlapping the left end of a cream pill (Shannon's design from 12 Nov, brought
+/// back 15 Nov). At the top right of the tree and the rooms, in the Shop and in the Activities.
 struct CoinPill: View {
     let coins: Int
+    /// 1 in sheets; bigger on the game screen's top right.
+    var scale: CGFloat = 1
     var body: some View {
-        HStack(spacing: 5) {
-            CoinDot(size: 16)
-            Text(coins.formatted())
-                .font(OB.title(15))
-                .foregroundStyle(TH.brown)
-                .padding(.top, 2)
+        HStack(spacing: 5 * scale) {
+            GoldCoin()
+                .frame(width: 38 * scale, height: 38 * scale)
+                .shadow(color: Color(hex: "#5A3D29").opacity(0.3), radius: 0, y: 2 * scale)
+            // Counts to a new total instead of jumping: up as chore coins land, down when you buy something.
+            CountingNumber(value: Double(coins))
+                .font(.system(size: 14.5 * scale, weight: .heavy, design: .rounded))
+                .foregroundStyle(Color(hex: "#4A2F1C"))
+                .monospacedDigit()
+                .animation(.easeOut(duration: 0.4), value: coins)
         }
-        .padding(.leading, 8).padding(.trailing, 13).frame(height: 34)
-        .background(Capsule().fill(TH.card))
-        .overlay(Capsule().strokeBorder(TH.honey, lineWidth: 2))
-    }
-}
-
-/// A straight line across (for the dashed shelf dividers).
-struct THLine: Shape {
-    func path(in rect: CGRect) -> Path {
-        var p = Path()
-        p.move(to: CGPoint(x: rect.minX, y: rect.midY))
-        p.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
-        return p
+        .padding(.trailing, 12 * scale)
+        .background {
+            Capsule().fill(Color(hex: "#FFF8EC"))
+                .overlay(Capsule().strokeBorder(Color(hex: "#5A3D29"), lineWidth: 2.5))
+                .shadow(color: Color(hex: "#5A3D29").opacity(0.25), radius: 0, y: 2)
+                .frame(height: 30 * scale)
+                .padding(.leading, 19 * scale)          // the pill starts under the coin's middle
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(coins) coins")
     }
 }
