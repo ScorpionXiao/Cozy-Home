@@ -1170,12 +1170,12 @@ struct HouseView: View {
                     .font(.system(size: 11, weight: .semibold, design: .rounded))
                     .foregroundStyle(Color(hex: "#7A746C"))
                     .multilineTextAlignment(.center)
-                Button("Visit the Shop") {
+                Button {
                     decorating = false
                     selectedID = nil
                     showStore = true
                 } label: {
-                    THButtonLabel(title: "Visit the Store", size: 13, height: 30)
+                    THButtonLabel(title: "Visit the Shop", size: 13, height: 30)
                 }
                 .buttonStyle(.plain)
             }

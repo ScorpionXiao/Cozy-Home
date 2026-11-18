@@ -19,6 +19,8 @@ struct CoachCard: View {
     var button: String? = nil
     var onButton: () -> Void = {}
 
+    private let ink = Color(hex: "#3B3D40")
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {

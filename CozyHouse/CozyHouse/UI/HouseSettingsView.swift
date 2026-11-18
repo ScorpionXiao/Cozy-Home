@@ -205,8 +205,6 @@ struct HouseSettingsView: View {
                             if let line = whereIs(member) {
                                 Text(line).font(.system(size: 12, weight: .bold, design: .rounded)).foregroundStyle(soft)
                             }
-                            .font(OB.text(15))
-                            .foregroundStyle(TH.danger)
                         }
                         Spacer(minLength: 4)
                         if member == house.ownerID { chip("Owner") }
@@ -287,7 +285,6 @@ struct HouseSettingsView: View {
             .background(RoundedRectangle(cornerRadius: 14).fill(Color(hex: "#FFFDF7")))
             .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color(hex: "#D9C4A3"), lineWidth: 2))
         }
-        .presentationBackground(TH.panel)
     }
 
     /// One sound/vibration switch, in the card's style.
@@ -325,11 +322,6 @@ struct HouseSettingsView: View {
                 Task { await store.leaveHouse() }
             }
         }
-        .listRowBackground(TH.card)
-    }
-
-    private func footer(_ text: String) -> some View {
-        Text(text).font(OB.text(12)).foregroundStyle(TH.soft)
     }
 
     // MARK: Helpers
