@@ -9,11 +9,7 @@ struct CafeHutOverlay: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             if let s = hut.serve { CafeServeTray(hut: hut, serve: s) }
-            CafeBasket(count: model.bag.count, bounce: model.basketBounce) {
-                Sound.play("ui_pop")
-                let n = model.bag.count
-                model.say(n == 0 ? "Your basket is empty. Make a drink and keep it!" : "\(n) \(n == 1 ? "drink" : "drinks") in your bag.")
-            }
+            CafeBasket(count: model.bag.count, bounce: model.basketBounce) { model.basketTapped() }
             if hut.noteEditing, let s = hut.serve {
                 CafeNoteModal(note: s.note) { text in
                     hut.noteEditing = false
@@ -32,7 +28,7 @@ struct CafeHutCoins: View {
     var body: some View { CafeCoins(coins: hut.shownCoins ?? store.wallet.coins) }
 }
 
-/// The woven basket at (12, 668), with how many drinks are in it; it bounces when one drops in.
+/// The woven basket at (12, 668), with how many things are in it; it bounces when one drops in.
 struct CafeBasket: View {
     let count: Int
     let bounce: Date?
@@ -64,7 +60,7 @@ struct CafeBasket: View {
         .contentShape(Rectangle())
         .onTapGesture(perform: action)
         .accessibilityElement()
-        .accessibilityLabel("Your bag, \(count) \(count == 1 ? "drink" : "drinks")")
+        .accessibilityLabel("Your bag, \(count) \(count == 1 ? "thing" : "things")")
         .accessibilityAddTraits(.isButton)
         .placed(12, 668, 54, 54)
     }
@@ -240,6 +236,29 @@ struct CafeFriend: Identifiable, Hashable {
     }
 }
 
+/// A friend's round portrait: the top of their character picture (head and shoulders), or their initial.
+struct CafeFace: View {
+    let friend: CafeFriend
+    var size: CGFloat = 46
+    var fill: Color = CF.cream
+
+    var body: some View {
+        ZStack {
+            Circle().fill(fill)
+            if let picture = friend.picture {
+                let px = UIImage(named: picture)?.size ?? CGSize(width: 458, height: 600)
+                CafeImage(name: picture)
+                    .frame(width: size, height: size * px.height / max(px.width, 1))
+                    .frame(width: size, height: size, alignment: .top)
+                    .clipShape(Circle())
+            } else {
+                Text(String(friend.name.prefix(1))).font(CF.font(size * 0.4)).foregroundStyle(CF.ink)
+            }
+        }
+        .frame(width: size, height: size)
+    }
+}
+
 /// Give: caramel with a cream ring, a gift and a glow; greyed while nobody is picked; it pulses once someone is.
 private struct GiveButton: View {
     let off: Bool
@@ -366,23 +385,10 @@ private struct RecipeCard: View {
 
     private func friendFace(_ f: CafeFriend) -> some View {
         let on = serve.who == f.id
-        let name = f.name, picture = f.picture
+        let name = f.name
         return Button { hut.pickFriend(f.id) } label: {
             VStack(spacing: 2) {
-                ZStack {
-                    Circle().fill(CF.cream)
-                    if let picture {
-                        // the picture's top square: head and shoulders
-                        let size = UIImage(named: picture)?.size ?? CGSize(width: 458, height: 600)
-                        CafeImage(name: picture)
-                            .frame(width: 46, height: 46 * size.height / max(size.width, 1))
-                            .frame(width: 46, height: 46, alignment: .top)
-                            .clipShape(Circle())
-                    } else {
-                        Text(String(name.prefix(1))).font(CF.font(18)).foregroundStyle(CF.ink)
-                    }
-                }
-                .frame(width: 46, height: 46)
+                CafeFace(friend: f, size: 46)
                 .overlay(Circle().strokeBorder(Color(hex: on ? "#86B06A" : "#C9A77C"), lineWidth: 2.5))
                 .background(Circle().stroke(Color(red: 134 / 255, green: 176 / 255, blue: 106 / 255).opacity(on ? 0.35 : 0), lineWidth: 6))
                 .overlay(alignment: .bottomTrailing) { if on { Tick(size: 17).offset(x: 5, y: 3) } }

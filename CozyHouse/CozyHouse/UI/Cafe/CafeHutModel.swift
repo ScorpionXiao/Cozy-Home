@@ -311,7 +311,7 @@ final class CafeHutModel: ObservableObject {
         let sec = DK.secret(look)
         let first = sec.map { cafe?.foundSecrets.insert($0.name).inserted ?? false } ?? false
         let item = CafeDrink(name: DK.name(look), look: look, by: store?.uid ?? "me", cost: paid, secret: sec != nil)
-        cafe?.bag.append(item)
+        cafe?.bag.append(.drink(item))
         pay = nil
         let from = glass.offsetBy(dx: Self.work.minX, dy: Self.work.minY)
         serve = Serve(drink: item, first: first, from: from, start: Date())

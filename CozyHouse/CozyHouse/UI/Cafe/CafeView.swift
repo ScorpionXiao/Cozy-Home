@@ -1,9 +1,76 @@
 import SwiftUI
 
-/// A drink given to a friend.
+/// Something you made at the café: a drink from the drinks hut or a bouquet from the greenhouse (the sim's bag items,
+/// `kind: 'drink' | 'flowers'`). It's coded as the item itself, so a saved one reads like the sim's.
+enum CafeGiftItem: Codable, Identifiable, Hashable {
+    case drink(CafeDrink)
+    case bouquet(CafeBouquet)
+
+    var id: String {
+        switch self {
+        case .drink(let d): return d.id
+        case .bouquet(let b): return b.id
+        }
+    }
+    var kind: String {
+        switch self {
+        case .drink: return "drink"
+        case .bouquet: return "flowers"
+        }
+    }
+    var name: String {
+        switch self {
+        case .drink(let d): return d.name
+        case .bouquet(let b): return b.name
+        }
+    }
+    var cost: Int {
+        switch self {
+        case .drink(let d): return d.cost
+        case .bouquet(let b): return b.cost
+        }
+    }
+    /// Who made it (a player id).
+    var by: String {
+        switch self {
+        case .drink(let d): return d.by
+        case .bouquet(let b): return b.by
+        }
+    }
+    var note: String {
+        get {
+            switch self {
+            case .drink(let d): return d.note
+            case .bouquet(let b): return b.note
+            }
+        }
+        set {
+            switch self {
+            case .drink(var d): d.note = newValue; self = .drink(d)
+            case .bouquet(var b): b.note = newValue; self = .bouquet(b)
+            }
+        }
+    }
+
+    private enum Keys: String, CodingKey { case kind }
+
+    init(from decoder: Decoder) throws {
+        let kind = try decoder.container(keyedBy: Keys.self).decodeIfPresent(String.self, forKey: .kind) ?? "drink"
+        self = kind == "flowers" ? .bouquet(try CafeBouquet(from: decoder)) : .drink(try CafeDrink(from: decoder))
+    }
+
+    func encode(to encoder: Encoder) throws {
+        switch self {
+        case .drink(let d): try d.encode(to: encoder)
+        case .bouquet(let b): try b.encode(to: encoder)
+        }
+    }
+}
+
+/// Something given to a friend.
 struct CafeGift: Identifiable {
     let id = UUID()
-    let drink: CafeDrink
+    let item: CafeGiftItem
     let to: String          // their player id
     let note: String
     let at: Date
@@ -24,17 +91,21 @@ final class CafeModel: ObservableObject {
     /// The hut the zoom pivots on (the sim's `HUTPT`), and whether a zoom is running (no taps then).
     @Published var pivot = CafeModel.hutPoint[.drinks]!
     @Published var busy = false
-    /// The drinks you made and kept (in memory for now; sipping them comes later).
-    @Published var bag: [CafeDrink] = []
-    /// Drinks given to friends (in memory: carrying them to their gift nook is built separately).
+    /// What you made and kept, drinks and bouquets (in memory for now; enjoying them comes later).
+    @Published var bag: [CafeGiftItem] = []
+    /// Things given to friends (in memory: carrying them to their gift nook is built separately).
     @Published var sentGifts: [CafeGift] = []
-    /// When the basket last caught a drink (it bounces).
+    /// When the basket last caught something (it bounces).
     @Published var basketBounce: Date?
     /// Secret recipes made at least once ("New recipe found!" the first time).
     var foundSecrets: Set<String> = []
     /// The drinks hut's counter (reset each time you walk in).
     let hut = CafeHutModel()
-    weak var store: HouseStore?
+    /// The bouquet table (what's on it stays while you're in the café, like the sim's S.fl).
+    let flowers = CafeFlowersModel()
+    weak var store: HouseStore? {
+        didSet { hut.store = store; flowers.store = store }
+    }
 
     /// Where you stand to use each spot, and the zoom pivot of each hut (sim: `SPOT`, `HUTPT`).
     static let spot: [String: CGPoint] = ["drinks": CGPoint(x: 316, y: 338), "flowers": CGPoint(x: 196, y: 585),
@@ -48,6 +119,7 @@ final class CafeModel: ObservableObject {
 
     init() {
         hut.cafe = self
+        flowers.cafe = self
     }
 
     /// No taps for a while (a step changing, coins being paid).
@@ -60,15 +132,31 @@ final class CafeModel: ObservableObject {
         }
     }
 
-    /// Give a drink you made to a friend. For now it's only remembered here (walking it over to their deck and their
+    /// Give something you made to a friend. For now it's only remembered here (walking it over to their deck and their
     /// gift nook is being built separately); it leaves your bag.
-    func give(drink: CafeDrink, to friend: String, note: String) {
-        var d = drink
-        d.note = note
-        bag.removeAll { $0.id == drink.id }
-        sentGifts.append(CafeGift(drink: d, to: friend, note: note, at: Date()))
+    func give(_ item: CafeGiftItem, to friend: String, note: String) {
+        var it = item
+        it.note = note
+        bag.removeAll { $0.id == item.id }
+        sentGifts.append(CafeGift(item: it, to: friend, note: note, at: Date()))
         let name = CafeFriend.all(store).first { $0.id == friend }?.name ?? "your friend"
-        say("Your \(drink.name.lowercased()) is on its way to \(name)\u{00A0}♡")
+        say("Your \(item.name.lowercased()) is on its way to \(name)\u{00A0}♡")
+    }
+
+    func give(drink: CafeDrink, to friend: String, note: String) { give(.drink(drink), to: friend, note: note) }
+
+    /// The basket: what's in it (opening it as a panel comes with the gift nook).
+    func basketTapped() {
+        Sound.play("ui_pop")
+        let drinks = bag.filter { $0.kind == "drink" }.count, bouquets = bag.count - drinks
+        guard !bag.isEmpty else {
+            say("Your bag is empty. Make something at the drinks hut or the greenhouse.")
+            return
+        }
+        var parts: [String] = []
+        if drinks > 0 { parts.append("\(drinks) \(drinks == 1 ? "drink" : "drinks")") }
+        if bouquets > 0 { parts.append("\(bouquets) \(bouquets == 1 ? "bouquet" : "bouquets")") }
+        say("\(parts.joined(separator: " and ")) in your bag.")
     }
 
     /// The sim's `charH`: 52 px tall at y ≤ 330, 96 at y ≥ 660.
@@ -140,6 +228,7 @@ final class CafeModel: ObservableObject {
         busy = true
         Sound.play("sfx_door_close")
         pos = Self.spot[hut == .drinks ? "drinks" : "flowers"] ?? pos      // you stand where you walked to
+        if hut == .flowers { flowers.settle() }
         DispatchQueue.main.async {
             withAnimation(CF.zoom(0.56)) { self.screen = .deck }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { self.busy = false }
@@ -161,6 +250,7 @@ struct CafeView: View {
                 screenView
                 hud
                 if model.screen == .drinks { CafeHutOverlay(hut: model.hut, model: model) }
+                if model.screen == .flowers { CafeFlowersOverlay(fl: model.flowers, model: model) }
                 CafeToast(text: model.toast)
             }
             .allowsHitTesting(!model.busy)
@@ -186,7 +276,7 @@ struct CafeView: View {
                     .transition(.asymmetric(insertion: .scale(scale: 0.45, anchor: unit).combined(with: .opacity),
                                             removal: .scale(scale: 0.42, anchor: unit).combined(with: .opacity)))
             case .flowers:
-                CafeHutPlaceholder(background: "cf_bg_flowers", title: "Flowers")
+                CafeFlowersTable(fl: model.flowers)
                     .transition(.asymmetric(insertion: .scale(scale: 0.45, anchor: unit).combined(with: .opacity),
                                             removal: .scale(scale: 0.42, anchor: unit).combined(with: .opacity)))
             }
@@ -206,7 +296,7 @@ struct CafeView: View {
             CafeSign(title: "Drinks", subtitle: "The café")
         case .flowers:
             CafeBackPill { model.backToDeck() }
-            CafeSign(title: "Flowers", subtitle: "The café")
+            CafeSign(title: "Flowers", subtitle: "The greenhouse")
         }
         if model.screen == .drinks {
             CafeHutCoins(hut: model.hut)
@@ -309,18 +399,5 @@ private struct SwayingSign: View {
         CafeImage(name: name)
             .rotationEffect(.degrees(left ? -1.5 : 1.5), anchor: .top)
             .onAppear { withAnimation(.easeInOut(duration: 3.2).repeatForever(autoreverses: true)) { left = true } }
-    }
-}
-
-/// A hut's close-up until its screen is built: just its picture.
-struct CafeHutPlaceholder: View {
-    let background: String
-    let title: String
-    var body: some View {
-        let aspect = UIImage(named: background).map { $0.size.height / max($0.size.width, 1) } ?? 812 / 375
-        CafeImage(name: background)
-            .frame(width: 375, height: 375 * aspect)
-            .frame(width: 375, height: 812, alignment: .topLeading)
-            .clipped()
     }
 }
