@@ -1,5 +1,14 @@
 import SwiftUI
 
+/// A drink given to a friend.
+struct CafeGift: Identifiable {
+    let id = UUID()
+    let drink: CafeDrink
+    let to: String          // their player id
+    let note: String
+    let at: Date
+}
+
 /// The café's screens (the sim's `S.screen`).
 enum CafeScreen: Equatable { case deck, drinks, flowers }
 
@@ -15,6 +24,17 @@ final class CafeModel: ObservableObject {
     /// The hut the zoom pivots on (the sim's `HUTPT`), and whether a zoom is running (no taps then).
     @Published var pivot = CafeModel.hutPoint[.drinks]!
     @Published var busy = false
+    /// The drinks you made and kept (in memory for now; sipping them comes later).
+    @Published var bag: [CafeDrink] = []
+    /// Drinks given to friends (in memory: carrying them to their gift nook is built separately).
+    @Published var sentGifts: [CafeGift] = []
+    /// When the basket last caught a drink (it bounces).
+    @Published var basketBounce: Date?
+    /// Secret recipes made at least once ("New recipe found!" the first time).
+    var foundSecrets: Set<String> = []
+    /// The drinks hut's counter (reset each time you walk in).
+    let hut = CafeHutModel()
+    weak var store: HouseStore?
 
     /// Where you stand to use each spot, and the zoom pivot of each hut (sim: `SPOT`, `HUTPT`).
     static let spot: [String: CGPoint] = ["drinks": CGPoint(x: 316, y: 338), "flowers": CGPoint(x: 196, y: 585),
@@ -24,6 +44,32 @@ final class CafeModel: ObservableObject {
     private var walkToken = 0
     private var toastToken = 0
     private var reactToken = 0
+    private var blockToken = 0
+
+    init() {
+        hut.cafe = self
+    }
+
+    /// No taps for a while (a step changing, coins being paid).
+    func block(_ seconds: Double) {
+        blockToken += 1
+        let token = blockToken
+        busy = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
+            if self?.blockToken == token { self?.busy = false }
+        }
+    }
+
+    /// Give a drink you made to a friend. For now it's only remembered here (walking it over to their deck and their
+    /// gift nook is being built separately); it leaves your bag.
+    func give(drink: CafeDrink, to friend: String, note: String) {
+        var d = drink
+        d.note = note
+        bag.removeAll { $0.id == drink.id }
+        sentGifts.append(CafeGift(drink: d, to: friend, note: note, at: Date()))
+        let name = store?.house?.name(of: friend) ?? "your friend"
+        say("Your \(drink.name.lowercased()) is on its way to \(name) ♡")
+    }
 
     /// The sim's `charH`: 52 px tall at y ≤ 330, 96 at y ≥ 660.
     static func height(at y: CGFloat) -> CGFloat { (52 + 44 * min(max((y - 330) / 330, 0), 1)).rounded() }
@@ -79,6 +125,7 @@ final class CafeModel: ObservableObject {
         guard !busy, let point = Self.hutPoint[hut] else { return }
         pivot = point
         busy = true
+        if hut == .drinks { self.hut.reset() }      // walking in always starts at the sampler, nothing picked
         Sound.play("sfx_door_open")
         DispatchQueue.main.async {
             withAnimation(CF.zoom(0.66)) { self.screen = hut }
@@ -113,8 +160,14 @@ struct CafeView: View {
             ZStack(alignment: .topLeading) {
                 screenView
                 hud
+                if model.screen == .drinks { CafeHutOverlay(hut: model.hut, model: model) }
+                CafeToast(text: model.toast)
             }
             .allowsHitTesting(!model.busy)
+        }
+        .onAppear {
+            model.store = store
+            model.hut.store = store
         }
     }
 
@@ -129,7 +182,7 @@ struct CafeView: View {
                     .transition(.asymmetric(insertion: .scale(scale: 2.3, anchor: unit).combined(with: .opacity),
                                             removal: .scale(scale: 2.8, anchor: unit).combined(with: .opacity)))
             case .drinks:
-                CafeHutPlaceholder(background: "cf_bg_kitchen2", title: "Drinks")
+                CafeDrinksHut(hut: model.hut, character: character)
                     .transition(.asymmetric(insertion: .scale(scale: 0.45, anchor: unit).combined(with: .opacity),
                                             removal: .scale(scale: 0.42, anchor: unit).combined(with: .opacity)))
             case .flowers:
@@ -155,8 +208,11 @@ struct CafeView: View {
             CafeBackPill { model.backToDeck() }
             CafeSign(title: "Flowers", subtitle: "The café")
         }
-        CafeCoins(coins: store.wallet.coins)
-        CafeToast(text: model.toast)
+        if model.screen == .drinks {
+            CafeHutCoins(hut: model.hut)
+        } else {
+            CafeCoins(coins: store.wallet.coins)
+        }
     }
 }
 
