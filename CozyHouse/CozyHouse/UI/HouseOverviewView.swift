@@ -392,6 +392,22 @@ struct HouseOverviewView: View {
         .padding(.horizontal, 10).padding(.vertical, 6)
         .background(Capsule().fill(Color(hex: "#FFFDF7")).shadow(color: .black.opacity(0.12), radius: 2, y: 2))
         .overlay(Capsule().strokeBorder(Color(hex: "#5A3D29"), lineWidth: 2))
+        .overlay(alignment: .topTrailing) {
+            // Gifts from friends waiting in your gift nook (Shannon, 17 Nov).
+            let waiting = room.kind == .bedroom && room.ownerID == store.uid ? store.giftsWaiting.count : 0
+            if waiting > 0 {
+                Text("\(waiting)")
+                    .font(.system(size: 12, weight: .heavy, design: .rounded))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 5)
+                    .frame(minWidth: 21, minHeight: 21)
+                    .background(Capsule().fill(Color(hex: "#E0563B")))
+                    .overlay(Capsule().strokeBorder(Color(hex: "#FFF8EC"), lineWidth: 2))
+                    .fixedSize()
+                    .offset(x: 8, y: -9)
+                    .accessibilityLabel("\(waiting) \(waiting == 1 ? "gift" : "gifts") waiting")
+            }
+        }
     }
 
     private func emptySpot(_ spot: TreeCatalog.Spot, s: CGFloat) -> some View {

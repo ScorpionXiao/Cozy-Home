@@ -35,6 +35,13 @@ final class RoomScene: SKScene {
     var onSelectionAnchor: ((CGPoint?) -> Void)?
     /// Tapped an empty spot (the terraces) with nothing selected that fits there: its index in the catalog's spots.
     var onEmptySpot: ((Int) -> Void)?
+    /// Outside Decorate: tapped the gift nook (its close-up opens; Shannon, 17 Nov).
+    var onTapNook: ((PlacedItem) -> Void)?
+    /// Where the gift nook's picture is, in the view's coordinates (nil: no nook in this room). For its count badge
+    /// and the zoom into its close-up.
+    var onNookFrame: ((CGRect?) -> Void)?
+    private var nookTap: (item: PlacedItem, start: CGPoint)?
+    private var lastNookFrame: CGRect?
 
     private let board = SKNode()
     private let backgroundLayer = SKNode()
@@ -112,6 +119,8 @@ final class RoomScene: SKScene {
         if !Sound.off { audioEngine.stop() }        // (touching it starts it: not when sound is off for testing)
         updateSelectionHighlight()
         replanBlockedWalks()
+        lastNookFrame = nil
+        reportNook()
     }
 
     // MARK: - Applying data
@@ -151,6 +160,21 @@ final class RoomScene: SKScene {
         }
         if old?.items != new.items { replanBlockedWalks() }
         syncVisitors(new.visitors)
+        reportNook()
+    }
+
+    /// Tell SwiftUI where the gift nook is drawn (only when that changes).
+    private func reportNook() {
+        var frame: CGRect?
+        if let view, let entry = itemNodes.values.first(where: { $0.item.type == ItemCatalog.giftNookID }) {
+            let f = entry.node.calculateAccumulatedFrame()          // board coordinates
+            let a = convertPoint(toView: convert(CGPoint(x: f.minX, y: f.maxY), from: board))
+            let b = convertPoint(toView: convert(CGPoint(x: f.maxX, y: f.minY), from: board))
+            if view.bounds.width > 0 { frame = CGRect(x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y) }
+        }
+        guard frame != lastNookFrame else { return }
+        lastNookFrame = frame
+        DispatchQueue.main.async { [weak self] in self?.onNookFrame?(frame) }
     }
 
     /// Call just before buying the piece being tried on: the bought one hops and sparkles when it appears.
@@ -313,6 +337,7 @@ final class RoomScene: SKScene {
     private func placeBoard() {
         board.position = CGPoint(x: -panX * board.xScale, y: 0)
         if snapshot?.selectedID != nil { updateSelectionHighlight() }      // keep ✕ / ✓ over the piece
+        reportNook()
     }
 
     // MARK: - Selection highlight
@@ -346,7 +371,17 @@ final class RoomScene: SKScene {
         pan = camera_.isMultiFloor && Treehouse.terracesSlide ? (touch.location(in: self).x, panX) : nil
         panMoved = false
         tappedSpot = nil
-        guard let snap = snapshot, snap.editable else { return }
+        nookTap = nil
+        guard let snap = snapshot, snap.editable else {
+            // Not decorating: the gift nook can be tapped (furniture standing in front of it doesn't hide it).
+            let p = touch.location(in: board)
+            if onTapNook != nil, let entry = itemNodes.values.first(where: {
+                $0.item.type == ItemCatalog.giftNookID && $0.node.calculateAccumulatedFrame().contains(p)
+            }) {
+                nookTap = (entry.item, touch.location(in: self))
+            }
+            return
+        }
         let p = touch.location(in: board)
         guard let item = item(at: p) else {
             tappedSpot = emptySpot(at: p)
@@ -459,6 +494,13 @@ final class RoomScene: SKScene {
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if let tap = nookTap {
+            nookTap = nil
+            if let p = touches.first?.location(in: self), hypot(p.x - tap.start.x, p.y - tap.start.y) < 14 {
+                onTapNook?(tap.item)
+            }
+            return
+        }
         if pan != nil || tappedSpot != nil {
             let sliding = pan != nil
             pan = nil
@@ -484,10 +526,12 @@ final class RoomScene: SKScene {
         }
         itemNodes[d.item.id] = (placed, makeNode(for: placed))
         updateSelectionHighlight()
+        reportNook()
         if !d.spotChoices.isEmpty { refreshSpots() }
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        nookTap = nil
         touchesEnded(touches, with: event)
     }
 

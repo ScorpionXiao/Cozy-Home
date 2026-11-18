@@ -323,6 +323,7 @@ enum Treehouse {
         ("cushion", 5, 2, false),
         ("st_pothos", 6, 3, false),          // a plant on a stand
         ("shelf", 3, 10, true),              // a little shelf on the trunk
+        ("gift_nook", 3, 17, true),          // the gift nook, low on the trunk (Shannon, 17 Nov)
     ]
 
     /// Where the starter room's bed would be (the coral bed stood here until 16 Nov): a bed tried on in a bare deck goes

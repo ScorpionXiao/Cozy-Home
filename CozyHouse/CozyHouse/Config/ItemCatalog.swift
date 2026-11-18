@@ -39,8 +39,21 @@ enum ItemCatalog {
         }
         let listed = Set(order)
         order += pieces.keys.filter { !listed.contains($0) }.sorted()
-        return order.compactMap { id in pieces[id].map { definition(id: id, $0) } }
+        return order.compactMap { id in pieces[id].map { definition(id: id, $0) } } + (pieces[giftNookID] == nil ? [giftNook] : [])
     }()
+
+    /// The gift nook (Shannon, 17 Nov): where gifts from friends wait. It hangs on the back wall like a piece of
+    /// hanging furniture, and every bedroom has one (HouseStore.ensureGiftNook). It's not sold and costs nothing; its
+    /// owner can move it while decorating but not put it away. Drawn with the café sim's nook, blind down
+    /// (`cf_room_nook_closed`, the same picture the close-up zooms out of). Defined here, not in the catalog JSON,
+    /// so a new export of Shannon's design doesn't drop it.
+    static let giftNookID = "gift_nook"
+    static let giftNook = ItemDefinition(id: giftNookID, name: "Gift nook", footprint: GridSize(cols: 1, rows: 1),
+                                         layer: .wall, width: 0.9, assetName: "cf_room_nook_closed", price: 0,
+                                         preferredSpot: GridPoint(col: 3, row: 17))
+
+    /// Pieces that stay in their room: they can move, but never go to storage.
+    static func staysInRoom(_ type: String) -> Bool { type == giftNookID }
 
     /// Store aisles ("Beds", "Sofas"...), each with its pieces.
     static let aisles: [(name: String, icon: String, items: [ItemDefinition])] =

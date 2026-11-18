@@ -218,6 +218,16 @@ struct CafeFriend: Identifiable, Hashable {
     let name: String
     let picture: String?        // their character, facing you
 
+    /// One player (a gift's giver), with their character's picture; the pretend friends of debug builds too.
+    @MainActor static func of(_ uid: String, store: HouseStore) -> CafeFriend {
+        let picture: String? = switch uid {
+        case "debug-lisa": Characters.named("bun")?.picture(.front)
+        case "debug-jo": Characters.named("curly")?.picture(.front)
+        default: Characters.named(store.displayLook(of: uid).character)?.picture(.front)
+        }
+        return CafeFriend(id: uid, name: store.giftFriendName(uid), picture: picture)
+    }
+
     /// Everyone in the treehouse but you.
     @MainActor static func all(_ store: HouseStore?) -> [CafeFriend] {
         guard let store else { return [] }

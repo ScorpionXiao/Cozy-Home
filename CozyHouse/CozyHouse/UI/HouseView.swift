@@ -43,6 +43,11 @@ struct HouseView: View {
     @State private var roomOrigin: CGPoint = .zero            // the room view's top left on screen (global points)
     @State private var spaceTrialSpot: CGRect?                // the space being tried on the tree (global points)
     @State private var leaveToTry: LeaveToTry?                // a Shop pick in a room you can't decorate: asked first
+    // The gift nook (Shannon, 17 Nov): where it is in the room, and its close-up (zooming in or out, or open).
+    @State private var nookFrame: CGRect?                     // the room view's coordinates
+    @State private var nookZoom: NookZoom?
+    @State private var nookT: Double = 0                      // 0 = the room, 1 = the close-up
+    @StateObject private var nookModel = GiftNookModel()
 
     /// Something picked in the Shop that you'd have to leave this room to try (by id).
     private enum LeaveToTry: Equatable { case piece(String), space(String) }
@@ -81,6 +86,8 @@ struct HouseView: View {
             ZStack {
                 if let room = store.currentRoom {
                     sceneView(room)
+                        // into the gift nook: the room moves in on its nook (s = 1: no zoom)
+                        .modifier(NookZoomEffect(t: nookT, s: nookZoom?.s ?? 1, anchor: nookZoom?.anchor ?? .center))
                         .offset(y: -roomLift)        // the room moves up while the Shop is open, so the floor shows
                         .transition(.scale(scale: 0.92).combined(with: .opacity))
                 } else {
@@ -102,10 +109,18 @@ struct HouseView: View {
             }
             .ignoresSafeArea()
             .animation(.easeInOut(duration: 0.25), value: store.currentRoomID)
+            .accessibilityHidden(nookZoom != nil)
 
             // Top bar and floating buttons (they step aside while shopping, like the demo).
             hud
                 .allowsHitTesting(!showStore)
+                .accessibilityHidden(nookZoom != nil)
+
+            // Your gift nook up close, over the room (it zooms in from the nook on the wall).
+            if let zoom = nookZoom {
+                GiftNookView(model: nookModel, zoom: zoom, t: nookT, onBack: closeNook)
+                    .zIndex(7)
+            }
 
             // The first-steps guide for new players when nothing is spotlit: above the tabs on the tree, under the
             // name sign in a room. (With a spotlight, the card comes with the overlay below.)
@@ -309,6 +324,8 @@ struct HouseView: View {
                 }
             }
             holder.scene.onSelectionAnchor = { point in selectionAnchor = point }
+            holder.scene.onNookFrame = { frame in nookFrame = frame }
+            holder.scene.onTapNook = { _ in tappedNook() }
             // Terraces: an empty spot's + opens the Shop's group sets; the one you pick goes in that spot.
             holder.scene.onEmptySpot = { spot in
                 tryOnSpot = spot
@@ -331,6 +348,13 @@ struct HouseView: View {
             if !on, store.tryOn != nil { store.cancelTryOn() }      // left Decorate without buying
         }
         .onChange(of: store.status) { _, message in showToast(message) }
+        // What friends did with your gifts (the café shows it itself while it's open).
+        .onChange(of: store.giftNewsNow?.id) { _, _ in
+            guard let news = store.giftNewsNow, !store.inCafe else { return }
+            Haptics.light()
+            Sound.play("ui_found")
+            if nookZoom != nil { nookModel.say(news.text) } else { showToast(news.text) }
+        }
         .animation(.easeOut(duration: 0.25), value: toast)
         .onChange(of: store.purchases) { _, _ in
             // Guide step 1 done: bought something (a bed, most likely). No reward (Shannon, 16 Nov: after buying, the
@@ -346,6 +370,7 @@ struct HouseView: View {
             }
         }
         .onChange(of: store.currentRoomID) { _, id in
+            if nookZoom != nil { nookZoom = nil; nookT = 0; nookModel.leave() }
             if id != nil, spaceTrial != nil { spaceTrial = nil }     // went into a room: the space wasn't bought
             // A piece being tried on stays selected when the Store took you into your room for it
             // (the scene has already worked out where its X and check go).
@@ -660,6 +685,85 @@ struct HouseView: View {
         }
     }
 
+    // MARK: - The gift nook (Shannon, 17 Nov)
+
+    private func isMine(_ room: Room) -> Bool { room.kind == .bedroom && room.ownerID == store.uid }
+
+    /// On the nook in the room: your own shows how many gifts wait (a red count); a friend's says whose it is.
+    /// Also a "Gift nook" button for VoiceOver (and UI tests): the nook itself is drawn by SpriteKit.
+    @ViewBuilder
+    private func nookMarks(_ room: Room, in size: CGSize) -> some View {
+        if let f = nookFrame, !decorating, f.width > 1 {
+            let waiting = store.giftsWaiting.count
+            if isMine(room) {
+                if waiting > 0 {
+                    NookCountBadge(count: waiting)
+                        .position(x: f.maxX + 6 - 12, y: f.minY - 4 + 12)
+                        .opacity(nookZoom == nil ? 1 : 0)
+                        .animation(.easeOut(duration: 0.16), value: nookZoom == nil)
+                }
+            } else if nookZoom == nil {
+                NookTapBubble(text: "\(store.house?.name(of: room.ownerID) ?? "Friend")'s gift nook")
+                    .position(x: f.midX, y: f.minY - 22)
+            }
+            Color.clear
+                .frame(width: f.width, height: f.height)
+                .position(x: f.midX, y: f.midY)
+                .allowsHitTesting(false)
+                .accessibilityElement()
+                .accessibilityLabel(isMine(room) ? (waiting > 0 ? "Gift nook, \(waiting) waiting" : "Gift nook")
+                                                 : "\(store.house?.name(of: room.ownerID) ?? "Friend")'s gift nook")
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { tappedNook() }
+        }
+    }
+
+    /// Tapped the nook (not decorating): yours opens up close; a friend's says what it's for.
+    private func tappedNook() {
+        guard let room = store.currentRoom, !decorating, !showStore, nookZoom == nil else { return }
+        if isMine(room) {
+            openNook()
+            return
+        }
+        Haptics.light()
+        Sound.play("ui_pop")
+        let name = store.house?.name(of: room.ownerID) ?? "Your friend"
+        if let mine = store.myGiftsWaiting(for: room.ownerID).last {
+            showToast("Your \(mine.item.lowerName) is waiting in \(name)'s gift nook\u{00A0}♡")
+        } else {
+            showToast("\(name)'s gift nook. Make something at the café and give it to \(name): it waits here for them\u{00A0}♡")
+        }
+    }
+
+    /// The room moves in on its nook until it lies on the close-up's; then the blind rolls up (850 ms).
+    private func openNook() {
+        guard nookZoom == nil, let f = nookFrame,
+              let zoom = NookZoom(room: f.offsetBy(dx: roomOrigin.x, dy: roomOrigin.y), screen: UIScreen.main.bounds.size)
+        else { return }
+        Haptics.light()
+        Sound.play("sfx_door_open")
+        selectedID = nil
+        nookModel.arrive(store)
+        nookT = 0
+        nookZoom = zoom
+        DispatchQueue.main.async {
+            withAnimation(.timingCurve(0.45, 0, 0.25, 1, duration: 0.85)) { nookT = 1 }
+        }
+    }
+
+    /// The back arrow: the close-up shrinks back onto the nook in the room (720 ms).
+    private func closeNook() {
+        guard var zoom = nookZoom, !zoom.closing else { return }
+        Sound.play("sfx_door_close")
+        zoom.closing = true
+        nookZoom = zoom
+        nookModel.leave()
+        withAnimation(.timingCurve(0.45, 0, 0.25, 1, duration: 0.72)) { nookT = 0 }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.75) {
+            if nookZoom?.closing == true { nookZoom = nil }
+        }
+    }
+
     // MARK: - Shop drawer
 
     /// How much of the drawer stays up when it's pulled down: the handle and the "Shop" bar.
@@ -916,6 +1020,7 @@ struct HouseView: View {
             SpriteView(scene: holder.scene)
                 .onChange(of: snapshot, initial: true) { _, new in holder.scene.apply(new) }
                 .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: { roomOrigin = $0 }
+            nookMarks(room, in: geo.size)
             // The red X and green check right above the selected piece.
             if decorating, let anchor = selectionAnchor,
                let item = store.items(in: room.id).first(where: { $0.id == selectedID }) {
@@ -944,8 +1049,10 @@ struct HouseView: View {
         let price = item.definition.price
         return HStack(spacing: 10) {
             Button {
-                Haptics.light()
-                Sound.play("deco_putaway")
+                if !ItemCatalog.staysInRoom(item.type) {
+                    Haptics.light()
+                    Sound.play("deco_putaway")
+                }
                 if trying {
                     store.cancelTryOn()
                     selectedID = nil
@@ -955,6 +1062,10 @@ struct HouseView: View {
                         tryingFromShop = false
                         showStore = true
                     }
+                } else if ItemCatalog.staysInRoom(item.type) {
+                    Haptics.warning()
+                    Sound.play("ui_warn")
+                    store.status = "The gift nook stays in your room"
                 } else {
                     store.putAway(item)
                     selectedID = nil
@@ -962,6 +1073,7 @@ struct HouseView: View {
                 }
             } label: {
                 artButton("ui_cancel", size: Self.bubbleButton, fallback: "xmark", color: "#D9503A")
+                    .opacity(ItemCatalog.staysInRoom(item.type) ? 0.45 : 1)
             }
             .buttonStyle(PressStyleButton())
             .accessibilityLabel(trying ? "Don't buy it" : "Put it away")

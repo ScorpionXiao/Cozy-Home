@@ -93,6 +93,8 @@ struct CafeImage: View {
 
 /// The sim's 375 x 812 screen, scaled to fit the phone (it's the same shape, so it fills it), centred.
 struct CafeBoard<Content: View>: View {
+    /// The café's warm backdrop behind the board (off: see-through, for layers over the game, like the gift nook's).
+    var backdrop = true
     @ViewBuilder var content: () -> Content
 
     var body: some View {
@@ -107,7 +109,7 @@ struct CafeBoard<Content: View>: View {
             .scaleEffect(s, anchor: .topLeading)
             .offset(x: (geo.size.width - CF.board.width * s) / 2, y: (geo.size.height - CF.board.height * s) / 2)
         }
-        .background(CF.screen.ignoresSafeArea())
+        .background(backdrop ? CF.screen.ignoresSafeArea() : nil)
         .ignoresSafeArea()
     }
 }

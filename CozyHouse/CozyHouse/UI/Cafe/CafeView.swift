@@ -67,15 +67,6 @@ enum CafeGiftItem: Codable, Identifiable, Hashable {
     }
 }
 
-/// Something given to a friend.
-struct CafeGift: Identifiable {
-    let id = UUID()
-    let item: CafeGiftItem
-    let to: String          // their player id
-    let note: String
-    let at: Date
-}
-
 /// The café's screens (the sim's `S.screen`).
 enum CafeScreen: Equatable { case deck, drinks, flowers }
 
@@ -91,10 +82,12 @@ final class CafeModel: ObservableObject {
     /// The hut the zoom pivots on (the sim's `HUTPT`), and whether a zoom is running (no taps then).
     @Published var pivot = CafeModel.hutPoint[.drinks]!
     @Published var busy = false
-    /// What you made and kept, drinks and bouquets (in memory for now; enjoying them comes later).
-    @Published var bag: [CafeGiftItem] = []
-    /// Things given to friends (in memory: carrying them to their gift nook is built separately).
-    @Published var sentGifts: [CafeGift] = []
+    /// Your café basket: what you made and kept, and gifts you saved for later. It's kept in your player doc
+    /// (HouseStore.cafeBag), so it's still there next time.
+    @Published var bag: [CafeGiftItem] = [] {
+        didSet { if !loadingBag { store?.saveCafeBag(bag) } }
+    }
+    private var loadingBag = false
     /// When the basket last caught something (it bounces).
     @Published var basketBounce: Date?
     /// Secret recipes made at least once ("New recipe found!" the first time).
@@ -104,7 +97,13 @@ final class CafeModel: ObservableObject {
     /// The bouquet table (what's on it stays while you're in the café, like the sim's S.fl).
     let flowers = CafeFlowersModel()
     weak var store: HouseStore? {
-        didSet { hut.store = store; flowers.store = store }
+        didSet {
+            hut.store = store
+            flowers.store = store
+            loadingBag = true
+            bag = store?.cafeBag ?? []
+            loadingBag = false
+        }
     }
 
     /// Where you stand to use each spot, and the zoom pivot of each hut (sim: `SPOT`, `HUTPT`).
@@ -132,15 +131,15 @@ final class CafeModel: ObservableObject {
         }
     }
 
-    /// Give something you made to a friend. For now it's only remembered here (walking it over to their deck and their
-    /// gift nook is being built separately); it leaves your bag.
+    /// Give something you made to a friend: it leaves your bag and waits in their gift nook until they open it
+    /// (HouseStore.sendGift; Shannon, 17 Nov).
     func give(_ item: CafeGiftItem, to friend: String, note: String) {
         var it = item
         it.note = note
+        store?.sendGift(it, to: friend)
         bag.removeAll { $0.id == item.id }
-        sentGifts.append(CafeGift(item: it, to: friend, note: note, at: Date()))
-        let name = CafeFriend.all(store).first { $0.id == friend }?.name ?? "your friend"
-        say("Your \(item.name.lowercased()) is on its way to \(name)\u{00A0}♡")
+        let name = store?.giftFriendName(friend) ?? "your friend"
+        say("Your \(item.lowerName) is on its way to \(name)\u{00A0}♡")
     }
 
     func give(drink: CafeDrink, to friend: String, note: String) { give(.drink(drink), to: friend, note: note) }
@@ -258,6 +257,10 @@ struct CafeView: View {
         .onAppear {
             model.store = store
             model.hut.store = store
+        }
+        // What friends did with your gifts, while you're here.
+        .onChange(of: store.giftNewsNow?.id) { _, _ in
+            if let news = store.giftNewsNow { Sound.play("ui_found"); model.say(news.text) }
         }
     }
 
