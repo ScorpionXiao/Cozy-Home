@@ -987,6 +987,31 @@ final class HouseStore: ObservableObject {
         saveWallet(next)
     }
 
+    /// The café: pay coins (a glass, the ingredients). False, and nothing changes, if there aren't enough.
+    @discardableResult
+    func spend(coins: Int) -> Bool {
+        guard coins > 0 else { return true }
+        guard house != nil, walletLoaded, wallet.coins >= coins else { return false }
+        var next = wallet
+        next.coins -= coins
+        saveWallet(next)
+        return true
+    }
+
+    /// The café's glasses you've bought, kept in your wallet's bag as "cfg_<glass>" (like the spaces' "k_<id>").
+    func ownsCafeGlass(_ glass: String) -> Bool { wallet.count("cfg_" + glass) > 0 }
+
+    /// Buy a café glass: pays and keeps it for good. False if there aren't enough coins.
+    @discardableResult
+    func buyCafeGlass(_ glass: String, price: Int) -> Bool {
+        guard house != nil, walletLoaded, wallet.coins >= price else { return false }
+        var next = wallet
+        next.coins -= price
+        next.bag["cfg_" + glass] = 1
+        saveWallet(next)
+        return true
+    }
+
     // MARK: - Firestore paths & parsing
 
     private var housesRef: CollectionReference { db.collection(GameConfig.housesCollection) }
