@@ -111,15 +111,18 @@ final class CafeModel: ObservableObject {
     /// drinks cottage on the right, a stepping-stone path between them. You stand in front of a door or counter.
     /// The deck redrawn in the game's own style (Shannon, 19 Nov): the greenhouse on the left, the drinks booth on the
     /// right, a stepping-stone path between them, and the Shop's furniture in front. You stand in front of a booth.
-    static let spot: [String: CGPoint] = ["drinks": CGPoint(x: 288, y: 378), "flowers": CGPoint(x: 146, y: 376)]
-    static let hutPoint: [CafeScreen: CGPoint] = [.drinks: CGPoint(x: 288, y: 255), .flowers: CGPoint(x: 85, y: 260)]
+    /// Second pass the same day: drawn like a player's own deck (thick dark outlines, flat shading, brown trunk), with
+    /// the booths in the greenhouse close-up's colours. Same layout, so the spots barely moved.
+    static let spot: [String: CGPoint] = ["drinks": CGPoint(x: 290, y: 380), "flowers": CGPoint(x: 148, y: 374)]
+    static let hutPoint: [CafeScreen: CGPoint] = [.drinks: CGPoint(x: 290, y: 255), .flowers: CGPoint(x: 80, y: 262)]
 
     /// The furniture painted on the deck (bench, gingham pot, side table and fern, the two lantern posts, the café
-    /// table): you stop in front of it, or beside it near the bottom, never on it.
+    /// table, the pot by the right railing): you stop in front of it, or beside it near the bottom, never on it.
     static let furniture: [CGRect] = [
-        CGRect(x: 0, y: 421, width: 139, height: 113), CGRect(x: 125, y: 424, width: 59, height: 69),
-        CGRect(x: 222, y: 437, width: 144, height: 103), CGRect(x: 344, y: 384, width: 31, height: 134),
-        CGRect(x: 44, y: 587, width: 68, height: 137), CGRect(x: 231, y: 618, width: 144, height: 103),
+        CGRect(x: 0, y: 415, width: 135, height: 117), CGRect(x: 113, y: 420, width: 62, height: 80),
+        CGRect(x: 218, y: 430, width: 132, height: 112), CGRect(x: 348, y: 384, width: 27, height: 140),
+        CGRect(x: 46, y: 585, width: 72, height: 150), CGRect(x: 213, y: 612, width: 162, height: 125),
+        CGRect(x: 348, y: 548, width: 27, height: 72),
     ]
 
     private var walkToken = 0
@@ -179,7 +182,7 @@ final class CafeModel: ObservableObject {
         var x = min(max(p.x, 22), 353)
         var y = min(max(p.y, 318), 712)
         // In front of the booths; only the stepping-stone path goes further back, toward the tree.
-        if y < 372, !(x > 148 && x < 214) { y = 372 }
+        if y < 372, !(x > 152 && x < 222) { y = 372 }
         for _ in 0..<2 {
             for b in Self.furniture where b.contains(CGPoint(x: x, y: y)) {
                 if b.maxY + 4 <= 712 { y = b.maxY + 4 } else { x = b.midX > 187 ? b.minX - 30 : b.maxX + 30 }
