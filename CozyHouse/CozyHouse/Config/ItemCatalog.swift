@@ -44,12 +44,13 @@ enum ItemCatalog {
 
     /// The gift nook (Shannon, 17 Nov): where gifts from friends wait. It hangs on the back wall like a piece of
     /// hanging furniture, and every bedroom has one (HouseStore.ensureGiftNook). It's not sold and costs nothing; its
-    /// owner can move it while decorating but not put it away. Drawn with the café sim's nook, blind down
-    /// (`cf_room_nook_closed`, the same picture the close-up zooms out of). Defined here, not in the catalog JSON,
-    /// so a new export of Shannon's design doesn't drop it.
+    /// owner can move it while decorating but not put it away. Drawn as the glass-door cabinet (Shannon, 18 Nov:
+    /// `cf_nook_glass_closed`; in your own room RoomScene puts your waiting gifts behind its glass), the same picture
+    /// the close-up zooms out of. A little wider than the old striped nook (0.9 m) so the gifts can be made out.
+    /// Defined here, not in the catalog JSON, so a new export of Shannon's design doesn't drop it.
     static let giftNookID = "gift_nook"
     static let giftNook = ItemDefinition(id: giftNookID, name: "Gift nook", footprint: GridSize(cols: 1, rows: 1),
-                                         layer: .wall, width: 0.9, assetName: "cf_room_nook_closed", price: 0,
+                                         layer: .wall, width: 1.15, assetName: "cf_nook_glass_closed", price: 0,
                                          preferredSpot: GridPoint(col: 3, row: 17))
 
     /// Pieces that stay in their room: they can move, but never go to storage.

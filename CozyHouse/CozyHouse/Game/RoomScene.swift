@@ -8,6 +8,8 @@ struct RoomSnapshot: Equatable {
     var visitors: [Visitor]
     var editable: Bool
     var selectedID: String?
+    /// What's waiting in this room's gift nook, shown behind its glass doors (your own room only; Shannon, 18 Nov).
+    var nookGifts: [CafeGiftItem] = []
 
     struct Visitor: Equatable {
         let id: String
@@ -139,7 +141,8 @@ final class RoomScene: SKScene {
         for item in new.items where item.surface == .floor || item.surface == .back {
             seen.insert(item.id)
             if drag?.item.id == item.id { continue }          // don't fight the finger
-            if let existing = itemNodes[item.id], existing.item == item { continue }
+            let nookChanged = item.type == ItemCatalog.giftNookID && old?.nookGifts != new.nookGifts
+            if let existing = itemNodes[item.id], existing.item == item, !nookChanged { continue }
             itemNodes[item.id]?.node.removeFromParent()
             let node = makeNode(for: item)
             itemNodes[item.id] = (item, node)
@@ -236,6 +239,9 @@ final class RoomScene: SKScene {
 
     private func makeNode(for item: PlacedItem) -> SKNode {
         let node = NodeFactory.itemNode(for: item, camera: camera_)
+        if item.type == ItemCatalog.giftNookID {
+            MainActor.assumeIsolated { NookRoomArt.dress(node, gifts: snapshot?.nookGifts ?? []) }
+        }
         let a = camera_.anchor(of: item)
         let layer: SKNode
         switch item.definition.layer {

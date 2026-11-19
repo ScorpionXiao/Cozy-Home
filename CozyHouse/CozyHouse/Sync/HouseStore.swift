@@ -1197,9 +1197,14 @@ final class HouseStore: ObservableObject {
         let fizz = DK.types["fizz"]?.demo ?? tea
         let drink2 = CafeDrink(id: "debug-gift-3-\(stamp)", name: DK.name(fizz), look: fizz, by: "debug-jo", cost: 18, secret: false,
                                note: "for a sunny day")
+        // a fourth, so the glass-door nook's four places are all taken (Shannon, 18 Nov)
+        let juice = DK.types["juice"]?.demo ?? tea
+        let drink3 = CafeDrink(id: "debug-gift-4-\(stamp)", name: DK.name(juice), look: juice, by: "debug-lisa", cost: 14, secret: false,
+                               note: "")
         return [GiftRecord(id: drink.id, from: "debug-lisa", to: uid, item: .drink(drink), note: drink.note, at: Date(timeIntervalSince1970: 1)),
                 GiftRecord(id: bouquet.id, from: "debug-jo", to: uid, item: .bouquet(bouquet), note: "", at: Date(timeIntervalSince1970: 2)),
-                GiftRecord(id: drink2.id, from: "debug-jo", to: uid, item: .drink(drink2), note: drink2.note, at: Date(timeIntervalSince1970: 3))]
+                GiftRecord(id: drink2.id, from: "debug-jo", to: uid, item: .drink(drink2), note: drink2.note, at: Date(timeIntervalSince1970: 3)),
+                GiftRecord(id: drink3.id, from: "debug-lisa", to: uid, item: .drink(drink3), note: "", at: Date(timeIntervalSince1970: 4))]
         #else
         return []
         #endif

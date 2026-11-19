@@ -1,29 +1,42 @@
+import SpriteKit
 import SwiftUI
 
 // The gift nook up close (Shannon, 17 Nov; her café sim's `S.screen = 'tray'`, spec §8-10). Your room's gift nook
-// hangs on the back wall; tapping it zooms the room in until its nook lies on this close-up's, the blind rolls up, and
-// the gifts friends gave you stand in its two trays, each with the giver's face (and a note, if there is one). Tap one:
-// it rises into a warm glow over the giver's note. A drink: "Take a sip"; a bouquet: "Keep it"; either: "Save for
-// later" (into your café basket). The back arrow puts it back on the shelf, or zooms back out to the room.
+// hangs on the back wall; tapping it zooms the room in until its nook lies on this close-up's, its two glass doors
+// swing open, and the gifts friends gave you stand on its two shelves, each with the giver's face (and a note, if there
+// is one). Tap one: it rises into a warm glow over the giver's note. A drink: "Take a sip"; a bouquet: "Keep it";
+// either: "Save for later" (into your café basket). The back arrow puts it back on the shelf, or closes the doors and
+// zooms back out to the room.
 //
-// Everything is laid out on the sim's 375 x 812 board (CafeBoard), in its numbers.
+// 18 Nov (Shannon): the striped cabinet with a blind is now a glass-door cabinet (ChatGPT, "Treehouse art A (Claude)";
+// design project assets/raw/gifts/nook-redesign/, preview gift-nook-glass-doors.html), so the gifts already show
+// through the glass in the room instead of appearing all at once in the close-up. It always has room for at least 4
+// gifts: two on each shelf.
+//
+// Everything is laid out on the sim's 375 x 812 board (CafeBoard).
 
-/// The sim's nook numbers (data/other-layout.json → nook, giftOpen).
+/// The nook's numbers. Picture numbers are in `cf_nook_glass_cabinet`'s pixels (525 x 592).
 enum NookLayout {
-    /// The close-up nook: `cf_room_nook_open` / `_closed` / `_top` (502 x 872 px) drawn 320 wide at (27.5, 110).
-    static let k: CGFloat = 320.0 / 502.0
-    static let box = CGRect(x: 27.5, y: 110, width: 320, height: 320.0 * 872.0 / 502.0)
-    /// Where each gift stands: bottom centre (x, y) and the box it's fitted into; three in each tray.
-    static let slots: [Slot] = [Slot(x: 116.5, y: 440, w: 76, h: 90), Slot(x: 188.5, y: 440, w: 76, h: 90),
-                                Slot(x: 260.5, y: 440, w: 76, h: 90), Slot(x: 116.5, y: 555.5, w: 76, h: 82),
-                                Slot(x: 188.5, y: 555.5, w: 76, h: 82), Slot(x: 260.5, y: 555.5, w: 76, h: 82)]
-    /// The trays' front rims (picture rows) and their sides (picture columns): drawn again over the gifts.
-    static let rims: [(CGFloat, CGFloat)] = [(509.5, 582), (690.5, 762)]
-    static let rimX: (CGFloat, CGFloat) = (50, 455)
-    /// The blind: its weight bar (rows r0-r1, columns x0-x1) climbs until its bottom is at row `top`.
-    static let blind = (r0: CGFloat(724), r1: CGFloat(746), x0: CGFloat(58), x1: CGFloat(447), top: CGFloat(288))
+    /// The close-up nook: `cf_nook_glass_cabinet` (525 x 592 px) drawn 340 wide at (17.5, 140).
+    static let px = CGSize(width: 525, height: 592)
+    static let k: CGFloat = 340.0 / 525.0
+    static let box = CGRect(x: 17.5, y: 140, width: 340, height: 340.0 * 592.0 / 525.0)
+    /// The shelves' tops (picture rows) and the two gifts' centres on each (picture columns).
+    static let shelves: [CGFloat] = [338, 493]
+    static let columns: [CGFloat] = [172, 356]
+    /// Where each gift stands: bottom centre (x, y) and the box it's fitted into; two on each shelf (at least 4
+    /// gifts, always: Shannon, 18 Nov).
+    static let slots: [Slot] = [Slot(x: bx(172), y: by(338), w: 90, h: 76), Slot(x: bx(356), y: by(338), w: 90, h: 76),
+                                Slot(x: bx(172), y: by(493), w: 90, h: 70), Slot(x: bx(356), y: by(493), w: 90, h: 70)]
+    /// The glass doors over the opening (picture rects): each swings out on its outer edge.
+    static let doors = (left: CGRect(x: 77, y: 196, width: 192, height: 314),
+                        right: CGRect(x: 261, y: 196, width: 192, height: 314))
     /// The opened gift: bottom centre and box.
     static let go = Slot(x: 187.5, y: 388, w: 150, h: 165)
+
+    /// A picture column/row of the nook → board px.
+    static func bx(_ col: CGFloat) -> CGFloat { box.minX + col * k }
+    static func by(_ row: CGFloat) -> CGFloat { box.minY + row * k }
 
     struct Slot: Equatable {
         let x: CGFloat
@@ -32,7 +45,7 @@ enum NookLayout {
         let h: CGFloat
     }
 
-    /// A picture row/column of the nook → board px.
+    /// A picture length → board px.
     static func y(_ row: CGFloat) -> CGFloat { row * k }
 }
 
@@ -103,8 +116,10 @@ final class GiftNookModel: ObservableObject {
     @Published var sip: Sip?
     @Published var toast: String?
     @Published var basketBounce: Date?
-    /// When the blind started rolling up (the nook was tapped).
-    @Published var blindStart: Date?
+    /// When the nook was tapped (its doors swing open as the zoom settles: NookDoors), and when the back arrow
+    /// started closing them.
+    @Published var doorsOpenAt: Date?
+    @Published var doorsCloseAt: Date?
     /// No taps (a zoom or a move is running).
     @Published var busy = false
     weak var store: HouseStore?
@@ -115,14 +130,24 @@ final class GiftNookModel: ObservableObject {
     @Published private(set) var seen: Set<String> = Set(UserDefaults.standard.stringArray(forKey: GiftNookModel.seenKey) ?? [])
     private static let seenKey = "giftNookSeen"
 
-    /// Opening: the blind starts rolling as the zoom ends; no taps until the zoom is done.
+    /// Opening: the doors swing open as the zoom ends; no taps until they're most of the way open.
     func arrive(_ store: HouseStore) {
         self.store = store
         opened = nil
         sip = nil
         toast = nil
-        blindStart = Date()
-        block(0.88)
+        doorsOpenAt = Date()
+        doorsCloseAt = nil
+        block(NookDoors.openDelay + 0.45)
+    }
+
+    /// The back arrow: the doors close (NookDoors.closeLength), then the view zooms back out.
+    func closeDoors() {
+        opened = nil
+        sip = nil
+        toast = nil
+        doorsCloseAt = Date()
+        block(NookDoors.closeLength + 0.75)
     }
 
     func leave() {
@@ -301,28 +326,18 @@ struct GiftNookView: View {
 
     private var gifts: [GiftRecord] { store.giftsWaiting }
 
-    // MARK: The nook and its trays
+    // MARK: The cabinet and its shelves
 
     private var shelf: some View {
         let shown = Array(gifts.prefix(NookLayout.slots.count))
         let box = NookLayout.box
         return ZStack(alignment: .topLeading) {
-            CafeImage(name: "cf_room_nook_open")
+            CafeImage(name: "cf_nook_glass_cabinet")
                 .frame(width: box.width, height: box.height)
                 .shadow(color: Color(red: 60 / 255, green: 35 / 255, blue: 20 / 255).opacity(0.3), radius: 2.5, y: 6)
                 .placed(box.minX, box.minY, box.width, box.height)
             ForEach(Array(shown.enumerated()), id: \.element.id) { i, g in
-                giftInSlot(g, NookLayout.slots[i])
-            }
-            ForEach(0..<NookLayout.rims.count, id: \.self) { i in
-                let (a, b) = NookLayout.rims[i]
-                CafeImage(name: "cf_room_nook_open")
-                    .frame(width: box.width, height: box.height)
-                    .clipShape(BoardRect(rect: CGRect(x: NookLayout.y(NookLayout.rimX.0), y: NookLayout.y(a),
-                                                      width: NookLayout.y(NookLayout.rimX.1 - NookLayout.rimX.0),
-                                                      height: NookLayout.y(b - a))))
-                    .placed(box.minX, box.minY, box.width, box.height)
-                    .allowsHitTesting(false)
+                giftInSlot(g, NookLayout.slots[i], index: i)
             }
             ForEach(Array(shown.enumerated()), id: \.element.id) { i, g in
                 tags(g, NookLayout.slots[i])
@@ -334,7 +349,7 @@ struct GiftNookView: View {
                     .background(Capsule().fill(Color(hex: "#E0563B")))
                     .overlay(Capsule().strokeBorder(CF.cream, lineWidth: 2))
                     .fixedSize()
-                    .position(x: 187.5, y: 662)
+                    .position(x: 187.5, y: box.maxY + 24)
             }
             if gifts.isEmpty {
                 Text("Nothing here right now. When a friend gives you something, it waits here for you.")
@@ -346,20 +361,25 @@ struct GiftNookView: View {
                     .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(CF.line, lineWidth: 2.5))
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(width: 375, alignment: .center)
-                    .position(x: 187.5, y: 360 + 45)
+                    .position(x: 187.5, y: box.maxY + 60)
             }
-            NookBlind(start: model.blindStart)
+            NookDoors(openAt: model.doorsOpenAt, closeAt: model.doorsCloseAt)
                 .placed(box.minX, box.minY, box.width, box.height)
         }
         .frame(width: 375, height: 812, alignment: .topLeading)
     }
 
-    private func giftInSlot(_ g: GiftRecord, _ s: NookLayout.Slot) -> some View {
+    private func giftInSlot(_ g: GiftRecord, _ s: NookLayout.Slot, index: Int) -> some View {
         let hidden = model.opened?.gift.id == g.id
-        return ZStack {
-            Color.white.opacity(0.001)
-            NookGiftArt(item: g.item, width: s.w, height: s.h, live: false)
-                .opacity(hidden ? 0 : 1)
+        return CafeClock(start: model.doorsOpenAt, length: NookDoors.openDelay + 1.2) { t in
+            // a little hop, one after another, as the doors finish opening
+            let p = t.isFinite ? phase(t, 0.42, delay: NookDoors.openDelay + 0.38 + Double(index) * 0.07) : 0
+            ZStack {
+                Color.white.opacity(0.001)
+                NookGiftArt(item: g.item, width: s.w, height: s.h, live: false)
+                    .opacity(hidden ? 0 : 1)
+            }
+            .offset(y: p > 0 && p < 1 ? -9 * sin(.pi * p) : 0)
         }
             .frame(width: s.w, height: s.h)
             .contentShape(Rectangle())
@@ -438,42 +458,43 @@ struct NookGiftArt: View {
     }
 }
 
-// MARK: - The blind rolling up (rollBlind)
+// MARK: - The glass doors (Shannon, 18 Nov)
 
-/// The closed nook's blind over the open nook: its weight bar climbs, the fabric above it getting shorter, until the
-/// bar slides up behind the canopy's scalloped edge; then the whole blind fades (no roll, no bow).
-struct NookBlind: View {
-    let start: Date?
+/// The two glass doors over the cabinet's opening. They start closed (the room's nook has them closed, so the zoom
+/// lands on the same picture), swing out on their outer edges as the zoom settles, and close again before the view
+/// zooms back out (`closeAt`).
+struct NookDoors: View {
+    let openAt: Date?
+    let closeAt: Date?
+
+    /// The zoom takes 0.85 s; the doors start just before it ends.
+    static let openDelay = 0.73
+    static let openLength = 0.72
+    static let closeLength = 0.42
+    /// How far they swing (past side-on, so they lie open against the cabinet's sides).
+    static let swing = 112.0
 
     var body: some View {
-        CafeClock(start: start, length: 2.1) { t in
-            let b = NookLayout.blind, k = NookLayout.k
-            let p = t.isFinite ? Ease(0.5, 0, 0.3, 1)(phase(t, 1.15, delay: 0.7)) : 1
-            let dy = (b.top - b.r1) * k * p
-            let edge = b.r0 + (b.top - b.r1) * p                          // picture row where the fabric ends
-            let fade = t.isFinite ? 1 - phase(t, 0.2, delay: 0.7 + 1.09) : 0
+        CafeClock(start: closeAt ?? openAt, length: closeAt == nil ? Self.openDelay + Self.openLength : Self.closeLength) { t in
+            let open: Double = {
+                if closeAt != nil { return t.isFinite ? 1 - Ease(0.5, 0, 0.6, 1)(phase(t, Self.closeLength)) : 0 }
+                guard openAt != nil else { return 0 }
+                return t.isFinite ? Ease(0.25, 0.8, 0.3, 1.04)(phase(t, Self.openLength, delay: Self.openDelay)) : 1
+            }()
+            let k = NookLayout.k, l = NookLayout.doors.left, r = NookLayout.doors.right
             ZStack(alignment: .topLeading) {
-                CafeImage(name: "cf_room_nook_closed")
-                    .clipShape(FabricCut(edge: edge * k, base: b.r1 * k))
-                CafeImage(name: "cf_room_nook_closed")
-                    .clipShape(BoardRect(rect: CGRect(x: b.x0 * k, y: b.r0 * k, width: (b.x1 - b.x0) * k, height: (b.r1 - b.r0) * k)))
-                    .offset(y: dy)
-                CafeImage(name: "cf_room_nook_top")
+                CafeImage(name: "cf_nook_glass_door_l")
+                    .frame(width: l.width * k, height: l.height * k)
+                    .rotation3DEffect(.degrees(-Self.swing * open), axis: (0, 1, 0), anchor: .leading, perspective: 0.45)
+                    .offset(x: l.minX * k, y: l.minY * k)
+                CafeImage(name: "cf_nook_glass_door_r")
+                    .frame(width: r.width * k, height: r.height * k)
+                    .rotation3DEffect(.degrees(Self.swing * open), axis: (0, 1, 0), anchor: .trailing, perspective: 0.45)
+                    .offset(x: r.minX * k, y: r.minY * k)
             }
-            .opacity(fade)
+            .frame(width: NookLayout.box.width, height: NookLayout.box.height, alignment: .topLeading)
         }
         .allowsHitTesting(false)
-    }
-}
-
-/// The fabric above `edge` and the nook's base below `base` (the band between shows the open nook).
-private struct FabricCut: Shape {
-    let edge: CGFloat
-    let base: CGFloat
-    func path(in r: CGRect) -> Path {
-        var p = Path(CGRect(x: 0, y: 0, width: r.width, height: max(0, edge)))
-        p.addRect(CGRect(x: 0, y: base, width: r.width, height: r.height - base))
-        return p
     }
 }
 
@@ -804,6 +825,58 @@ struct NookCountBadge: View {
         }
         .allowsHitTesting(false)
         .accessibilityLabel("\(count) \(count == 1 ? "gift" : "gifts") waiting")
+    }
+}
+
+// MARK: - The nook in the room (SpriteKit)
+
+/// The gift nook on the room's wall (Shannon, 18 Nov): the cabinet, your waiting gifts on its shelves, and its closed
+/// glass doors over them, so you can see what's waiting before you tap. The same picture the close-up zooms in on.
+@MainActor
+enum NookRoomArt {
+    private static var cache: [String: UIImage] = [:]
+
+    /// `node` is the piece NodeFactory made from `cf_nook_glass_closed` (one sprite, centred): it becomes the empty
+    /// cabinet with the gifts and the doors over it.
+    static func dress(_ node: SKNode, gifts: [CafeGiftItem]) {
+        guard let base = node.children.first as? SKSpriteNode,
+              let cabinet = NodeFactory.image(named: "cf_nook_glass_cabinet"),
+              let doors = NodeFactory.image(named: "cf_nook_glass_doors") else { return }
+        base.texture = SKTexture(image: cabinet)
+        base.zPosition = 0
+        let size = base.size, px = NookLayout.px
+        let flip: CGFloat = base.xScale < 0 ? -1 : 1
+        let scale = size.width / NookLayout.box.width               // close-up board points → the room's
+        for (i, item) in gifts.prefix(NookLayout.slots.count).enumerated() {
+            let s = NookLayout.slots[i]
+            guard let image = picture(item, w: s.w, h: s.h) else { continue }
+            let col = (s.x - NookLayout.box.minX) / NookLayout.k, row = (s.y - NookLayout.box.minY) / NookLayout.k
+            let sprite = SKSpriteNode(texture: SKTexture(image: image), size: CGSize(width: s.w * scale, height: s.h * scale))
+            sprite.anchorPoint = CGPoint(x: 0.5, y: 0)                // standing on its shelf
+            sprite.position = CGPoint(x: (col / px.width - 0.5) * size.width * flip,
+                                      y: (0.5 - row / px.height) * size.height)
+            sprite.zPosition = 1
+            node.addChild(sprite)
+        }
+        let glass = SKSpriteNode(texture: SKTexture(image: doors), size: size)
+        glass.anchorPoint = base.anchorPoint
+        glass.position = base.position
+        glass.xScale = base.xScale
+        glass.zPosition = 2
+        node.addChild(glass)
+    }
+
+    /// A gift drawn the way the close-up draws it, as a picture (kept while it's waiting).
+    private static func picture(_ item: CafeGiftItem, w: CGFloat, h: CGFloat) -> UIImage? {
+        let key = "\(item.id)-\(Int(w))x\(Int(h))"
+        if let hit = cache[key] { return hit }
+        let renderer = ImageRenderer(content: NookGiftArt(item: item, width: w, height: h, live: false)
+            .frame(width: w, height: h))
+        renderer.scale = 2
+        guard let image = renderer.uiImage else { return nil }
+        if cache.count > 40 { cache.removeAll() }
+        cache[key] = image
+        return image
     }
 }
 

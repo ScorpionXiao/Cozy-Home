@@ -313,6 +313,9 @@ struct HouseView: View {
                 .presentationDetents([.medium])
         }
         .onAppear { arriveHome() }
+        #if DEBUG
+        .task { await nookDemo() }
+        #endif
         .onChange(of: store.rooms.count) { _, _ in arriveHome() }      // the room may still be on its way
         .onAppear {
             holder.scene.onSelect = { id in selectedID = id }
@@ -736,7 +739,7 @@ struct HouseView: View {
         }
     }
 
-    /// The room moves in on its nook until it lies on the close-up's; then the blind rolls up (850 ms).
+    /// The room moves in on its nook until it lies on the close-up's; then the glass doors swing open (850 ms).
     private func openNook() {
         guard nookZoom == nil, let f = nookFrame,
               let zoom = NookZoom(room: f.offsetBy(dx: roomOrigin.x, dy: roomOrigin.y), screen: UIScreen.main.bounds.size)
@@ -753,14 +756,36 @@ struct HouseView: View {
     }
 
     /// The back arrow: the close-up shrinks back onto the nook in the room (720 ms).
+    #if DEBUG
+    /// Debug builds: launch with -giftNookDemo to go to your room, open your gift nook and close it again on its own
+    /// (to record the close-up in the simulator; add -giftNookFakeGifts for four gifts to look at).
+    private func nookDemo() async {
+        guard ProcessInfo.processInfo.arguments.contains("-giftNookDemo") else { return }
+        for _ in 0..<60 {
+            if let mine = store.rooms.first(where: isMine) { store.enterRoom(mine.id); break }
+            try? await Task.sleep(nanoseconds: 500_000_000)
+        }
+        for _ in 0..<40 where nookFrame == nil { try? await Task.sleep(nanoseconds: 250_000_000) }
+        try? await Task.sleep(nanoseconds: 3_000_000_000)
+        openNook()
+        try? await Task.sleep(nanoseconds: 4_500_000_000)
+        closeNook()
+    }
+    #endif
+
+    /// First the glass doors close (Shannon, 18 Nov), then the view zooms back out.
     private func closeNook() {
         guard var zoom = nookZoom, !zoom.closing else { return }
         Sound.play("sfx_door_close")
         zoom.closing = true
         nookZoom = zoom
-        nookModel.leave()
-        withAnimation(.timingCurve(0.45, 0, 0.25, 1, duration: 0.72)) { nookT = 0 }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.75) {
+        nookModel.closeDoors()
+        let doors = NookDoors.closeLength
+        DispatchQueue.main.asyncAfter(deadline: .now() + doors) {
+            guard nookZoom?.closing == true else { return }
+            withAnimation(.timingCurve(0.45, 0, 0.25, 1, duration: 0.72)) { nookT = 0 }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + doors + 0.75) {
             if nookZoom?.closing == true { nookZoom = nil }
         }
     }
@@ -1016,7 +1041,8 @@ struct HouseView: View {
                           avatar: store.displayLook(of: $0.id), thinking: store.isDecorating($0.id))
                 },
             editable: store.canEdit(room) && decorating,
-            selectedID: selectedID)
+            selectedID: selectedID,
+            nookGifts: isMine(room) ? store.giftsWaiting.prefix(NookLayout.slots.count).map(\.item) : [])
         return GeometryReader { geo in
             SpriteView(scene: holder.scene)
                 .onChange(of: snapshot, initial: true) { _, new in holder.scene.apply(new) }
