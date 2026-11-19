@@ -8,6 +8,8 @@ struct RoomSnapshot: Equatable {
     var visitors: [Visitor]
     var editable: Bool
     var selectedID: String?
+    /// The scrapbook's things in this room: the pile and the noticeboard's tag, a gift nook, hung drawings.
+    var extras = RoomExtras()
 
     struct Visitor: Equatable {
         let id: String
@@ -35,6 +37,8 @@ final class RoomScene: SKScene {
     var onSelectionAnchor: ((CGPoint?) -> Void)?
     /// Tapped an empty spot (the terraces) with nothing selected that fits there: its index in the catalog's spots.
     var onEmptySpot: ((Int) -> Void)?
+    /// A scrapbook prop was tapped (not while decorating): "scrapbook", "board", "nook" or "hung:<id>".
+    var onProp: ((String) -> Void)?
 
     private let board = SKNode()
     private let backgroundLayer = SKNode()
@@ -53,6 +57,9 @@ final class RoomScene: SKScene {
     private var itemNodes: [String: (item: PlacedItem, node: SKNode)] = [:]
     private var visitors: [String: VisitorNode] = [:]
     private var highlightNode: SKNode?
+    private var propNodes: [(name: String?, node: SKNode)] = []   // the scrapbook's things (ScrapbookProps.swift)
+    private var builtExtras: RoomExtras?
+    private var propTouch: (name: String, start: CGPoint)?           // a touch that began on one of them
     private var lastUpdate: TimeInterval = 0
     private var sinceWalkCheck: TimeInterval = 0
     /// A piece just bought (Shannon, 15 Nov: show it on the piece itself). The bought copy replaces the one being tried
@@ -120,9 +127,11 @@ final class RoomScene: SKScene {
         let old = snapshot
         snapshot = new
 
-        if builtRoom != new.room {
+        let rebuilt = builtRoom != new.room
+        if rebuilt {
             rebuildRoom(new.room)
         }
+        if rebuilt || builtExtras != new.extras { layoutProps(new.extras) }
         gridLayer.isHidden = !new.editable
 
         // Items are drawn directly in scene coordinates, so a moved/flipped item is simply rebuilt.
@@ -151,6 +160,26 @@ final class RoomScene: SKScene {
         }
         if old?.items != new.items { replanBlockedWalks() }
         syncVisitors(new.visitors)
+    }
+
+    /// Draw the scrapbook's things again (the room was rebuilt, or something about them changed).
+    private func layoutProps(_ extras: RoomExtras) {
+        propNodes.forEach { $0.node.removeFromParent() }
+        propNodes = []
+        builtExtras = extras
+        for prop in NodeFactory.scrapbookProps(extras, camera: camera_) {
+            switch prop.layer {
+            case .floor: rugLayer.addChild(prop.node)
+            case .wall: wallLayer.addChild(prop.node)
+            case .top: overlayLayer.addChild(prop.node)
+            }
+            propNodes.append((prop.name, prop.node))
+        }
+    }
+
+    /// The tappable scrapbook thing under a point (board coordinates), front-most first.
+    private func prop(at p: CGPoint) -> String? {
+        propNodes.reversed().first { $0.name != nil && $0.node.calculateAccumulatedFrame().contains(p) }?.name
     }
 
     /// Call just before buying the piece being tried on: the bought one hops and sparkles when it appears.
@@ -342,6 +371,11 @@ final class RoomScene: SKScene {
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let touch = touches.first else { return }
+        // Not decorating: the scrapbook's pile, the noticeboard, a gift nook or a hung drawing (tapped when the finger lifts).
+        propTouch = nil
+        if snapshot?.editable != true, let name = prop(at: touch.location(in: board)) {
+            propTouch = (name, touch.location(in: self))
+        }
         // On the terraces a drag that doesn't start on a piece slides the view (decorating or not).
         pan = camera_.isMultiFloor && Treehouse.terracesSlide ? (touch.location(in: self).x, panX) : nil
         panMoved = false
@@ -377,6 +411,10 @@ final class RoomScene: SKScene {
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if let t = propTouch, let touch = touches.first {
+            let p = touch.location(in: self)
+            if hypot(p.x - t.start.x, p.y - t.start.y) > 12 { propTouch = nil }
+        }
         if tappedSpot != nil, let touch = touches.first {        // moved off: not a tap on the spot after all
             let p = touch.location(in: self)
             if hypot(p.x - tapStart.x, p.y - tapStart.y) > 12 { tappedSpot = nil }
@@ -459,6 +497,13 @@ final class RoomScene: SKScene {
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if let t = propTouch {
+            propTouch = nil
+            pan = nil
+            tappedSpot = nil
+            onProp?(t.name)
+            return
+        }
         if pan != nil || tappedSpot != nil {
             let sliding = pan != nil
             pan = nil
@@ -488,6 +533,7 @@ final class RoomScene: SKScene {
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        propTouch = nil
         touchesEnded(touches, with: event)
     }
 
