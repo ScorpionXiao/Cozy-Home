@@ -558,6 +558,9 @@ struct HouseView: View {
         scrapSession = ScrapbookSession(screen: screen, payload: ScrapbookView.payload(for: screen, store: store, scrap: scrap))
     }
 
+    /// New drawings in your gift nook (they share the glass-door nook with café gifts).
+    private var newDrawingsWaiting: Int { scrap.gifts(for: store.uid).filter { !$0.opened }.count }
+
     /// Tapped in a room: the pile of papers or the noticeboard on the big deck, a gift nook, a hung drawing.
     private func scrapProp(_ prop: String) {
         guard let room = store.currentRoom, !decorating else { return }
@@ -1018,7 +1021,7 @@ struct HouseView: View {
     @ViewBuilder
     private func nookMarks(_ room: Room, in size: CGSize) -> some View {
         if let f = nookFrame, !decorating, f.width > 1 {
-            let waiting = store.giftsWaiting.count
+            let waiting = store.giftsWaiting.count + newDrawingsWaiting
             if isMine(room) {
                 if waiting > 0 {
                     NookCountBadge(count: waiting)
@@ -1029,6 +1032,8 @@ struct HouseView: View {
             } else if nookZoom == nil {
                 if let c = store.carrying, c.to == room.ownerID {
                     NookCarryHighlight(frame: f, text: "Tap to put your \(c.item.lowerName) in")
+                } else if scrap.carry?.to == room.ownerID {
+                    NookCarryHighlight(frame: f, text: "Tap to put your drawing in")
                 } else {
                     NookTapBubble(text: "\(store.house?.name(of: room.ownerID) ?? "Friend")'s gift nook")
                         .position(x: f.midX, y: f.minY - 22)
@@ -1146,6 +1151,13 @@ struct HouseView: View {
         guard let room = store.currentRoom, !decorating, !showStore, nookZoom == nil else { return }
         if let c = store.carrying, c.to == room.ownerID {
             openDrop()
+            return
+        }
+        // Drawings share the glass-door nook (Shannon, 19 Nov: one gift nook): bringing one, or new ones waiting for
+        // you, open the scrapbook's nook screen; otherwise the café gifts' close-up.
+        if scrap.carry?.to == room.ownerID || (isMine(room) && newDrawingsWaiting > 0) {
+            Haptics.light()
+            openScrapbook(.nook(owner: room.ownerID))
             return
         }
         if isMine(room) {
