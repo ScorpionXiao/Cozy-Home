@@ -13,7 +13,7 @@ enum NodeFactory {
     /// The room's finished picture, placed with the design's frame.
     static func backgroundNode(camera: RoomCamera) -> SKNode {
         let frame = camera.backgroundFrame
-        guard let image = image(named: camera.view.img) else {
+        guard let image = image(named: Treehouse.roomPicture(camera.view.img)) ?? image(named: camera.view.img) else {
             let node = SKShapeNode(rect: frame)
             node.fillColor = SKColor(hex: "#E9D8BE")
             node.strokeColor = .clear

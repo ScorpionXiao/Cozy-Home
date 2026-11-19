@@ -118,6 +118,15 @@ final class RoomScene: SKScene {
     /// music (a short burst of noise on the phone when entering a room).
     override func didMove(to view: SKView) {
         super.didMove(to: view)
+        // The treehouse's background changed: the same room with the new sky (Shannon, 19 Nov).
+        if treeBgObserver == nil {
+            treeBgObserver = NotificationCenter.default.addObserver(forName: Treehouse.treeBackgroundChanged, object: nil,
+                                                                    queue: .main) { [weak self] _ in
+                guard let self else { return }
+                self.backgroundLayer.removeAllChildren()
+                self.backgroundLayer.addChild(NodeFactory.backgroundNode(camera: self.camera_))
+            }
+        }
         if !Sound.off { audioEngine.stop() }        // (touching it starts it: not when sound is off for testing)
         updateSelectionHighlight()
         replanBlockedWalks()
@@ -258,6 +267,8 @@ final class RoomScene: SKScene {
         layer.addChild(node)
         return node
     }
+
+    private var treeBgObserver: NSObjectProtocol?
 
     private func rebuildRoom(_ room: Room) {
         builtRoom = room

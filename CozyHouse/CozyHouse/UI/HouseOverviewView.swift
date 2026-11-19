@@ -97,6 +97,9 @@ struct HouseOverviewView: View {
                 .animation(.easeInOut(duration: 0.35), value: store.house?.treeBg)
             }
             .defaultScrollAnchor(.bottom)       // start at the bottom of the tree, like the demo
+            // The rooms and the café draw their skies from this (Treehouse.roomPicture).
+            .onAppear { Treehouse.currentTreeBg = Treehouse.treeBackground(store.house?.treeBg).id }
+            .onChange(of: store.house?.treeBg) { _, id in Treehouse.currentTreeBg = Treehouse.treeBackground(id).id }
             // No bottom bar any more: the tree runs to the bottom of the screen (Shop and Decorate float on it).
             .contentMargins(.bottom, 0, for: .scrollContent)
             .task(id: trial?.roomID ?? focusRoomID) {

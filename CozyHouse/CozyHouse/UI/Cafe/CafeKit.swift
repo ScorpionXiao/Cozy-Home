@@ -58,7 +58,8 @@ final class CafeData {
     }
 
     /// A background picture's asset name (`bg.deck` → `cf_bg_deck`).
-    func background(_ key: String) -> String { table("bg")[key] as? String ?? "cf_bg_\(key)" }
+    /// With the treehouse's chosen sky when there's a version for it (Treehouse.roomPicture).
+    func background(_ key: String) -> String { Treehouse.roomPicture(table("bg")[key] as? String ?? "cf_bg_\(key)") }
 
     /// A sized picture: (asset, width, height) in pixels, e.g. `sized("dk", "f", "sign_drinks")`.
     func sized(_ path: String...) -> CafePicture? {
@@ -81,7 +82,8 @@ struct CafePicture: Equatable {
 struct CafeImage: View {
     let name: String
     var body: some View {
-        if let image = UIImage(named: name) {
+        // With the treehouse's chosen sky when the picture has a version for it (Shannon, 19 Nov).
+        if let image = UIImage(named: Treehouse.roomPicture(name)) ?? UIImage(named: name) {
             Image(uiImage: image).resizable()
         } else {
             Color.clear

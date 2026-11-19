@@ -465,6 +465,27 @@ enum Treehouse {
     }
     static let emptyTreePicture = "c2bg_tree_empty"
 
+    /// The open treehouse's background choice, for pictures drawn outside SwiftUI (rooms, the café): set from the
+    /// tree screen. Rooms redraw when it changes (`treeBackgroundChanged`).
+    static var currentTreeBg = defaultTreeBackground {
+        didSet { if currentTreeBg != oldValue { NotificationCenter.default.post(name: treeBackgroundChanged, object: nil) } }
+    }
+    static let treeBackgroundChanged = Notification.Name("treeBackgroundChanged")
+
+    /// A room's (or the café's) picture with the chosen background's sky in it (Shannon, 19 Nov: the decks' skies
+    /// follow the tree's background): `<picture>_<background>` when there is one, otherwise the picture itself.
+    /// Made by ios-dev-class-final/tools/room_sky.py from ChatGPT's sky for each background.
+    static func roomPicture(_ name: String) -> String {
+        let bg = treeBackground(currentTreeBg).id
+        guard bg != defaultTreeBackground else { return name }
+        let variant = name + "_" + bg
+        if let known = roomPictureCache[variant] { return known ? variant : name }
+        let has = UIImage(named: variant) != nil
+        roomPictureCache[variant] = has
+        return has ? variant : name
+    }
+    private static var roomPictureCache: [String: Bool] = [:]
+
     /// Where each of those rooms is painted, by tree spot: [left, top, right, bottom] in the tree
     /// picture's own pixels (1024 x 2685). Everything that differs between the two pictures is inside.
     static let grownAreas: [String: [Double]] = [
