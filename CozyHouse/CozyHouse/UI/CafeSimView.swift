@@ -22,6 +22,7 @@ struct CafeSimView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let controller = WKUserContentController()
         controller.add(context.coordinator, name: "cafe")
+        WebSounds.install("cafe-sounds", in: controller)    // first, so the setup below draws the café with it listening
         controller.addUserScript(WKUserScript(source: Self.setup, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         if let me = meScript() {
             controller.addUserScript(WKUserScript(source: me, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
@@ -69,6 +70,7 @@ struct CafeSimView: UIViewRepresentable {
 
     static func dismantleUIView(_ web: WKWebView, coordinator: Coordinator) {
         web.configuration.userContentController.removeScriptMessageHandler(forName: "cafe")
+        WebSounds.uninstall(from: web.configuration.userContentController)
     }
 
     final class Coordinator: NSObject, WKScriptMessageHandler {

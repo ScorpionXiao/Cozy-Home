@@ -302,8 +302,8 @@ enum Synth {
             let ring = mix(0.6, [(struck(2093, [(1, 1, 0.35), (1.34, 0.6, 0.25), (2.1, 0.3, 0.12)]), 0, 1)])
             return mix(1, [(ring, 0, 0.2), (ring, 0.09, 0.15), (ring, 0.18, 0.1)])
 
-        default:
-            return nil
+        default:                // the mini-games and the café (SynthActivities.swift)
+            return activityEffect(name, take: take, p: p)
         }
     }
 

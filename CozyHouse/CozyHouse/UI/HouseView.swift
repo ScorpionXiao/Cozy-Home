@@ -728,6 +728,7 @@ struct HouseView: View {
     /// The tree's tune at home, each room's own tune inside. The Shop keeps whatever is playing (Shannon, 16 Nov);
     /// its own tune (`Sound.Track.store`) is saved for the café or the kitchen later.
     private var musicTrack: Sound.Track {
+        if showCafe { return .cafe }                  // the café sim has the café's tune
         guard let room = store.currentRoom else { return .tree }
         return Sound.track(for: room)
     }
