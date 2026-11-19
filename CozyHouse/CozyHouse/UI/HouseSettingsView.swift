@@ -13,6 +13,8 @@ struct HouseSettingsView: View {
     @State private var houseName = ""
     @State private var confirmDelete = false
     @State private var copied = false
+    @State private var bgRow: CGRect = .zero          // the background row's content, in its scroll view
+    @State private var bgViewport: CGFloat = 1        // the background row's visible width
     // Sound and vibration (the teammate's feedback branch, merged 15 Nov): stored on the phone.
     @AppStorage(Haptics.settingKey) private var hapticsOn = true
     @AppStorage(Sound.musicKey) private var musicOn = true
@@ -303,14 +305,41 @@ struct HouseSettingsView: View {
     /// The tree's background, one for the whole house (Shannon, 19 Nov): any member picks it; everyone sees it.
     private func backgroundCard(_ house: House) -> some View {
         cardBox("Background", note: "Everyone in \(house.name) sees the same background.") {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
-                    ForEach(Treehouse.treeBackgrounds) { bg in
-                        backgroundChoice(bg, on: bg.id == house.treeBg)
+            VStack(spacing: 8) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(Treehouse.treeBackgrounds) { bg in
+                            backgroundChoice(bg, on: bg.id == house.treeBg)
+                        }
                     }
+                    .padding(.vertical, 3).padding(.horizontal, 2)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("bgRow")) } action: { bgRow = $0 }
                 }
-                .padding(.vertical, 3).padding(.horizontal, 2)
+                .coordinateSpace(name: "bgRow")
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { bgViewport = $0 }
+                scrollCapsule
             }
+        }
+    }
+
+    /// A tiny capsule under the background row that follows the scroll, so it's clear the row slides sideways
+    /// (Shannon, 19 Nov). Hidden when every background fits.
+    @ViewBuilder private var scrollCapsule: some View {
+        let track: CGFloat = 54
+        let content = max(bgRow.width, 1)
+        let shown = min(1, bgViewport / content)
+        if shown < 0.99 {
+            let thumb = max(16, track * shown)
+            let progress = min(1, max(0, -bgRow.minX / max(1, content - bgViewport)))
+            ZStack(alignment: .leading) {
+                Capsule().fill(wood.opacity(0.16))
+                Capsule().fill(wood.opacity(0.55))
+                    .frame(width: thumb)
+                    .offset(x: (track - thumb) * progress)
+            }
+            .frame(width: track, height: 5)
+            .frame(maxWidth: .infinity)
+            .accessibilityHidden(true)
         }
     }
 
