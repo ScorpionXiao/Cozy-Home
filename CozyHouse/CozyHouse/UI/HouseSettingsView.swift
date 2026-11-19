@@ -36,10 +36,10 @@ struct HouseSettingsView: View {
                     VStack(alignment: .leading, spacing: 16) {
                         titleTab(house)
                         codeCard(house)
+                        backgroundCard(house)       // right under the code, so it shows without scrolling
                         playersCard(house)
                         decorateCard(house)
                         meCard
-                        backgroundCard(house)
                         if store.isOwner { ownerCard } else { leaveCard }
                     }
                     .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 40)
@@ -158,21 +158,23 @@ struct HouseSettingsView: View {
 
     // MARK: Cards
 
+    /// The house code to share: compact (Shannon, 19 Nov), one row with the code and small Copy and Send
+    /// buttons, so the Background card below it shows without scrolling.
     private func codeCard(_ house: House) -> some View {
         cardBox("Invite a friend") {
-            HStack(spacing: 8) {
-                ForEach(Array(house.id.enumerated()), id: \.offset) { pair in
-                    Text(String(pair.element))
-                        .font(.system(size: 30, weight: .black, design: .rounded))
-                        .frame(maxWidth: .infinity).frame(height: 62)
-                        .background(RoundedRectangle(cornerRadius: 14).fill(Color(hex: "#FBEFD0")))
-                        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color(hex: "#E3D3B5"), lineWidth: 2))
+            HStack(spacing: 6) {
+                HStack(spacing: 6) {
+                    ForEach(Array(house.id.enumerated()), id: \.offset) { pair in
+                        Text(String(pair.element))
+                            .font(.system(size: 22, weight: .black, design: .rounded))
+                            .frame(maxWidth: .infinity).frame(height: 44)
+                            .background(RoundedRectangle(cornerRadius: 11).fill(Color(hex: "#FBEFD0")))
+                            .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(Color(hex: "#E3D3B5"), lineWidth: 2))
+                    }
                 }
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("House code \(house.id.map(String.init).joined(separator: " "))")
-            HStack(spacing: 10) {
-                chunkyButton(copied ? "Copied!" : "Copy code", icon: copied ? "checkmark" : "doc.on.doc") {
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("House code \(house.id.map(String.init).joined(separator: " "))")
+                Button {
                     UIPasteboard.general.string = house.id
                     Haptics.light()
                     Sound.play("ui_copy")
@@ -181,13 +183,31 @@ struct HouseSettingsView: View {
                         try? await Task.sleep(nanoseconds: 1_600_000_000)
                         copied = false
                     }
-                }
-                ShareLink(item: "Come live in my treehouse in Cosy Home! House code: \(house.id)") {
-                    chunkyLabel("Send", icon: "square.and.arrow.up", filled: false)
+                } label: {
+                    iconTile(copied ? "checkmark" : "doc.on.doc", filled: true)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(copied ? "Copied" : "Copy code")
+                ShareLink(item: "Come live in my treehouse in Cosy Home! House code: \(house.id)") {
+                    iconTile("square.and.arrow.up", filled: false)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Send code")
             }
+            .padding(.bottom, 3)                        // room for the buttons' wooden shadow
         }
+    }
+
+    /// A small square button in the chunky style (Copy and Send on the invite card).
+    private func iconTile(_ icon: String, filled: Bool) -> some View {
+        Image(systemName: icon)
+            .font(.system(size: 16, weight: .heavy))
+            .foregroundStyle(filled ? .white : ink)
+            .frame(width: 44, height: 44)
+            .background(RoundedRectangle(cornerRadius: 13)
+                .fill(filled ? accent : Color(hex: "#FFFDF7"))
+                .shadow(color: wood, radius: 0, y: 3))
+            .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(wood, lineWidth: 2))
     }
 
     private func playersCard(_ house: House) -> some View {
