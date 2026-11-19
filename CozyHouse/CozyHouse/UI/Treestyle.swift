@@ -7,7 +7,7 @@
 
 import SwiftUI
 
-/// The treehouse screens in the onboarding's look (Rumik's design): Grandstander titles,
+/// The treehouse screens in the onboarding's look (Rumik's design): rounded heavy titles (OB.title),
 /// Quicksand text, cream / honey / brown, thin honey outlines and soft shadows instead of
 /// dark outlines and hard drop shadows. Orange-red is kept for one thing only: "something needs you".
 ///

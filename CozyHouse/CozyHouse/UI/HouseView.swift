@@ -20,6 +20,12 @@ struct HouseView: View {
     @State private var trayTab = TrayTab.furniture
     @State private var comingSoon: Tab?
     @State private var showActivities = false
+    @State private var showBoard = false                      // the big deck's task board (TaskBoardView)
+    @State private var pointedChore: String?                  // the chore Activities brought you here for (it bobs)
+    @State private var placedChores: Set<String> = []          // chores standing in the room as props (RoomScene)
+    @State private var showStars = false                       // the stars board (the sign on the big deck)
+    @AppStorage("taskBoardOpened") private var taskBoardOpened = false   // until then a hand taps at the board
+    @AppStorage("starsBoardOpened") private var starsBoardOpened = false // the same for the stars sign
     @State private var shopAisle: String? = nil           // where the Shop drawer was (aisle, piece): it reopens there
     @State private var shopScroll: String? = nil
     @State private var tryingFromShop = false             // ✕ on a piece being tried opens the Shop again
@@ -74,12 +80,63 @@ struct HouseView: View {
 
     enum TrayTab: String { case furniture = "Furniture", space = "Space" }
 
-    private let ink = Color(hex: "#3B3D40")
-    private let wood = Color(hex: "#5A3D29")
-    private let cream = Color(hex: "#FFFDF7")
-    private let accent = Color(hex: "#E9763D")
+    private let ink = TH.brown
+    private let wood = TH.honey
+    private let cream = TH.card
+    private let accent = TH.brown
 
     var body: some View {
+        // Split in parts so the compiler can type-check it in reasonable time (Xcode, 18 Nov).
+        withSheets(screen)
+        .onChange(of: musicTrack, initial: true) { _, track in Sound.music(track) }
+        .onAppear { arriveHome() }
+        .onChange(of: store.rooms.count) { _, _ in arriveHome() }      // the room may still be on its way
+        .onAppear { connectScene() }
+        .onChange(of: showStore) { _, open in
+            if !open { tryOnSpot = nil }
+            shopCollapsed = false              // it always opens all the way
+            shopDrag = 0
+        }
+        .onChange(of: decorating) { _, on in
+            store.setDecorating(on)
+            if !on, store.tryOn != nil { store.cancelTryOn() }      // left Decorate without buying
+        }
+        .onChange(of: store.status) { _, message in showToast(message) }
+        .onChange(of: store.rewardsWaiting) { _, n in holder.scene.taskBoardDot = n > 0 }
+        .onChange(of: starsSignKey, initial: true) { _, _ in holder.scene.starsSignImage = starsSignImage() }
+        .animation(.easeOut(duration: 0.25), value: toast)
+        .onChange(of: store.purchases) { _, _ in
+            // Guide step 1 done: bought something (a bed, most likely). No reward (Shannon, 16 Nov: after buying, the
+            // coins should go down, not up). Nothing is dimmed while the coins leave the pill and the piece hops;
+            // then step 2, clearing the "Bought the …" message, which would sit under step 2's card.
+            guard store.coachStep == 1 else { return }
+            store.setCoachStep(2)
+            guidePaused = true
+            let bought = store.status
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) {
+                if toast == bought { toast = nil }
+                guidePaused = false
+            }
+        }
+        .onChange(of: store.currentRoomID) { _, id in
+            // Left the room Activities brought you to: its chore stops bobbing.
+            if let pointed = pointedChore, !store.readyChores(in: id ?? "").contains(where: { $0.id == pointed }) {
+                pointedChore = nil
+            }
+            if id != nil, spaceTrial != nil { spaceTrial = nil }     // went into a room: the space wasn't bought
+            // A piece being tried on stays selected when the Store took you into your room for it
+            // (the scene has already worked out where its X and check go).
+            if selectedID != HouseStore.tryOnID || store.tryOn == nil {
+                selectedID = nil
+                selectionAnchor = nil
+            }
+            // Guide step 3: made it into a shared space.
+            if store.coachStep == 2, store.currentRoom?.kind == .shared { store.setCoachStep(3) }
+        }
+    }
+
+    /// Everything on screen: the tree or a room, the bars, the Shop, the trays, the games and their overlays.
+    private var screen: some View {
         ZStack(alignment: .bottom) {
             // The tree or the room, edge to edge.
             ZStack {
@@ -111,6 +168,9 @@ struct HouseView: View {
             hud
                 .allowsHitTesting(!showStore)
 
+            // The chores waiting in this room, bottom left: tap one to play it.
+            roomChoresLayer
+
             // The first-steps guide for new players when nothing is spotlit: above the tabs on the tree, under the
             // name sign in a room. (With a spotlight, the card comes with the overlay below.)
             // The guide's first moment (Shannon, 16 Nov): a new player is in their furnished room with nothing in the
@@ -127,12 +187,12 @@ struct HouseView: View {
                         if showBeginHint {
                             HStack(spacing: 7) {
                                 Image(systemName: "hand.tap.fill").font(.system(size: 15, weight: .bold))
-                                Text("Tap anywhere to begin").font(.system(size: 15, weight: .heavy, design: .rounded))
+                                Text("Tap anywhere to begin").font(OB.title(15))
                             }
-                            .foregroundStyle(Color(hex: "#4A2F1C"))
+                            .foregroundStyle(TH.brown)
                             .padding(.horizontal, 14).frame(height: 40)
-                            .background(Capsule().fill(Color(hex: "#FFF8EC")).shadow(color: wood.opacity(0.25), radius: 0, y: 3))
-                            .overlay(Capsule().strokeBorder(wood, lineWidth: 2.2))
+                            .background(Capsule().fill(TH.card).shadow(color: TH.shadow, radius: 6, y: 3))
+                            .overlay(Capsule().strokeBorder(TH.honey, lineWidth: 2))
                             .padding(.leading, 16).padding(.bottom, 24)
                             .transition(.opacity.combined(with: .move(edge: .bottom)))
                             .allowsHitTesting(false)
@@ -221,6 +281,10 @@ struct HouseView: View {
                 .accessibilityHidden(!miniGames.showing)
                 .zIndex(10)
 
+            // A level just reached: what it unlocked in the Shop (after the chore's coins have landed).
+            levelUpLayer
+                .zIndex(12)
+
             // Chore coins flying from the done card into the coin pill; or, after buying, coins leaving the pill for
             // what was bought.
             if let flight = coinFlight {
@@ -262,6 +326,42 @@ struct HouseView: View {
         .animation(.easeOut(duration: 0.25), value: store.coachStep)
         .animation(.easeOut(duration: 0.2), value: coach?.target)
         .animation(.easeOut(duration: 0.25), value: playing?.id)
+        .animation(.spring(response: 0.4, dampingFraction: 0.8), value: store.levelUp)
+        .background(TH.page.ignoresSafeArea())
+    }
+
+    @ViewBuilder
+    private var roomChoresLayer: some View {
+        if let room = store.currentRoom, !decorating, !showStore, playing == nil, store.tryOn == nil,
+           !GameConfig.cleanUI {
+            roomChores(room)
+                .padding(.leading, 12).padding(.bottom, 10)
+                .frame(maxWidth: .infinity, alignment: .bottomLeading)
+                .transition(.opacity)
+        }
+    }
+
+    @ViewBuilder
+    private var levelUpLayer: some View {
+        if let level = store.levelUp, playing == nil, coinFlight == nil {
+            ZStack {
+                Color.black.opacity(0.22)
+                    .ignoresSafeArea()
+                    .onTapGesture { store.levelUp = nil }
+                    .transition(.opacity)
+                LevelUpCard(level: level,
+                            onShop: { store.levelUp = nil; openShop(newAt: level) },
+                            onClose: { store.levelUp = nil })
+                    .frame(maxHeight: .infinity, alignment: .center)
+                    .transition(.scale(scale: 0.85).combined(with: .opacity))
+            }
+            .zIndex(12)
+        }
+    }
+
+    /// The café, the sheets (settings, invite, task board, stars board, Activities...).
+    private func withSheets<Content: View>(_ content: Content) -> some View {
+        content
         .background(Color(hex: "#F5EFE3").ignoresSafeArea())
         .onChange(of: musicTrack, initial: true) { _, track in Sound.music(track) }
         .fullScreenCover(item: $scrapSession) { session in
@@ -303,15 +403,29 @@ struct HouseView: View {
             InviteSheet(onCopied: { showInvite = false })
                 .environmentObject(store)
         }
+        .sheet(isPresented: $showBoard) {
+            TaskBoardView(onClose: { showBoard = false })
+                .environmentObject(store)
+                .onAppear { taskBoardOpened = true; holder.scene.taskBoardHint = false }
+        }
+        .sheet(isPresented: $showStars) {
+            StarsBoardView(onClose: { showStars = false })
+                .environmentObject(store)
+                .onAppear { starsBoardOpened = true; holder.scene.starsBoardHint = false }
+        }
         .sheet(isPresented: $showActivities) {
-            ActivitiesSheet(onPlay: { chore in
+            ActivitiesSheet(onBoard: {
                 showActivities = false
-                miniGames.prepare()
-                // First the sheet slides away (about 0.3 s), then the room, then the game (Shannon, 15 Nov: the room
-                // used to jump under the closing sheet). Not onDismiss: it comes ~0.4 s after the sheet has gone.
                 Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 300_000_000)
-                    play(chore)
+                    try? await Task.sleep(nanoseconds: 350_000_000)     // after the Activities sheet has gone
+                    showBoard = true
+                }
+            }, onPlay: { chore in
+                // Activities only takes you to the chore's room (Rumik, 18 Nov); the chore itself is tapped there.
+                showActivities = false
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 300_000_000)      // after the sheet has slid away
+                    goToChore(chore)
                 }
             })
             .environmentObject(store)
@@ -331,9 +445,10 @@ struct HouseView: View {
             .presentationDetents([.medium])
             .presentationBackground(TH.panel)
         }
-        .onAppear { arriveHome() }
-        .onChange(of: store.rooms.count) { _, _ in arriveHome() }      // the room may still be on its way
-        .onAppear {
+    }
+
+    /// What the room scene tells the screen (taps, moves, the board, the sign, the chores).
+    private func connectScene() {
             holder.scene.onSelect = { id in selectedID = id }
             holder.scene.onMove = { item, origin, surface in
                 if item.id == HouseStore.tryOnID {
@@ -343,6 +458,32 @@ struct HouseView: View {
                 }
             }
             holder.scene.onSelectionAnchor = { point in selectionAnchor = point }
+            // The notice board painted on the big deck's trunk opens the task board.
+            holder.scene.onTaskBoard = {
+                guard !decorating, store.tryOn == nil else { return }
+                Sound.play("ui_sheet_up")
+                showStore = false
+                showBoard = true
+            }
+            holder.scene.taskBoardDot = store.rewardsWaiting > 0
+            holder.scene.taskBoardHint = !taskBoardOpened
+            holder.scene.starsBoardHint = !starsBoardOpened
+            // The stars sign on the big deck: this week's stars (only there).
+            holder.scene.onStarsSign = {
+                guard !decorating, store.tryOn == nil else { return }
+                Sound.play("ui_sheet_up")
+                showStore = false
+                showStars = true
+            }
+            // A chore's prop in the room: play it.
+            holder.scene.onChore = { id in
+                guard !decorating, playing == nil,
+                      let chore = store.readyChores(in: store.currentRoomID).first(where: { $0.id == id }) else { return }
+                pointedChore = nil
+                miniGames.prepare()
+                play(chore)
+            }
+            holder.scene.onChoresPlaced = { ids in placedChores = ids }
             holder.scene.onProp = { prop in scrapProp(prop) }
             // Terraces: an empty spot's + opens the Shop's group sets; the one you pick goes in that spot.
             holder.scene.onEmptySpot = { spot in
@@ -355,42 +496,6 @@ struct HouseView: View {
                 Sound.play("ui_sheet_up")
                 showStore = true
             }
-        }
-        .onChange(of: showStore) { _, open in
-            if !open { tryOnSpot = nil }
-            shopCollapsed = false              // it always opens all the way
-            shopDrag = 0
-        }
-        .onChange(of: decorating) { _, on in
-            store.setDecorating(on)
-            if !on, store.tryOn != nil { store.cancelTryOn() }      // left Decorate without buying
-        }
-        .onChange(of: store.status) { _, message in showToast(message) }
-        .animation(.easeOut(duration: 0.25), value: toast)
-        .onChange(of: store.purchases) { _, _ in
-            // Guide step 1 done: bought something (a bed, most likely). No reward (Shannon, 16 Nov: after buying, the
-            // coins should go down, not up). Nothing is dimmed while the coins leave the pill and the piece hops;
-            // then step 2, clearing the "Bought the …" message, which would sit under step 2's card.
-            guard store.coachStep == 1 else { return }
-            store.setCoachStep(2)
-            guidePaused = true
-            let bought = store.status
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) {
-                if toast == bought { toast = nil }
-                guidePaused = false
-            }
-        }
-        .onChange(of: store.currentRoomID) { _, id in
-            if id != nil, spaceTrial != nil { spaceTrial = nil }     // went into a room: the space wasn't bought
-            // A piece being tried on stays selected when the Store took you into your room for it
-            // (the scene has already worked out where its X and check go).
-            if selectedID != HouseStore.tryOnID || store.tryOn == nil {
-                selectedID = nil
-                selectionAnchor = nil
-            }
-            // Guide step 3: made it into a shared space.
-            if store.coachStep == 2, store.currentRoom?.kind == .shared { store.setCoachStep(3) }
-        }
     }
 
     // MARK: - The scrapbook (Scrapbook/)
@@ -493,7 +598,7 @@ struct HouseView: View {
 
     /// The guide's step 0: waiting for the player's first tap (nothing dimmed, the room in full view).
     private var guideWaitingForTap: Bool {
-        store.coachStep == 0 && !showStore && !showInvite && !showSettings && !showHouses && !showActivities
+        store.coachStep == 0 && !showStore && !showInvite && !showSettings && !showHouses && !showActivities && !showBoard
             && playing == nil && spaceTrial == nil
     }
 
@@ -508,6 +613,7 @@ struct HouseView: View {
     /// The card's position in the three steps (0-2); `store.coachStep` is 1-3 once the guide has started.
     private var coach: Coach? {
         guard let step = store.coachStep, step >= 1, !showStore, !showInvite, !showSettings, !showHouses, !showActivities,
+              !showBoard, !showStars, store.levelUp == nil,
               playing == nil, spaceTrial == nil, spaceSparkle == nil, !guidePaused, coinFlight == nil else { return nil }
         let label = myRoom.map { Treehouse.label(for: $0) } ?? "room"
         switch step {
@@ -551,7 +657,80 @@ struct HouseView: View {
 
     // MARK: - Activities
 
-    /// A chore from the Activities list: go to its room (if you're not there), then play it.
+    /// A chore from the Activities list: only go to its room. The chore waits there, bottom left, and bobs until tapped.
+    private func goToChore(_ chore: Chore) {
+        decorating = false
+        selectedID = nil
+        showStore = false
+        if store.currentRoomID != chore.roomID {
+            Sound.play("sfx_door_open")
+            store.enterRoom(chore.roomID)
+        }
+        pointedChore = chore.id
+    }
+
+    /// The chores waiting in this room, as small cards at the bottom left (Rumik, 18 Nov: Activities takes you to the
+    /// room, then you tap the chore in the room). Checked every 30 s, like the Activities list.
+    private func roomChores(_ room: Room) -> some View {
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            // Chores that couldn't find a free square stand here as cards; the rest are props in the room.
+            let here = store.readyChores(in: room.id, at: context.date).filter { !placedChores.contains($0.id) }
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(here) { chore in roomChoreCard(chore) }
+            }
+            .animation(.easeOut(duration: 0.25), value: here.map(\.id))
+        }
+    }
+
+    private func roomChoreCard(_ chore: Chore) -> some View {
+        let pointed = pointedChore == chore.id
+        return Button {
+            Haptics.light()
+            pointedChore = nil
+            miniGames.prepare()
+            play(chore)
+        } label: {
+            HStack(spacing: 9) {
+                Group {
+                    if let image = NodeFactory.image(named: "chore_" + chore.game.id) {
+                        Image(uiImage: image).resizable().scaledToFit().padding(4)
+                    } else {
+                        Image(systemName: "sparkles").font(.system(size: 16, weight: .bold))
+                    }
+                }
+                .frame(width: 38, height: 38)
+                .background(Circle().fill(TH.panel))
+                .overlay(alignment: .topTrailing) {
+                    Circle().fill(TH.alert).frame(width: 12, height: 12)          // "needs you"
+                        .overlay(Circle().strokeBorder(TH.card, lineWidth: 2))
+                        .offset(x: 2, y: -2)
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(chore.name).font(OB.title(14)).lineLimit(1)
+                    HStack(spacing: 3) {
+                        CoinDot(size: 11)
+                        Text("+\(chore.reward)").font(OB.text(11.5)).foregroundStyle(TH.soft)
+                    }
+                }
+                Image(systemName: "play.fill").font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(TH.butter)
+                    .frame(width: 26, height: 26)
+                    .background(Circle().fill(TH.brown))
+            }
+            .foregroundStyle(TH.brown)
+            .padding(.leading, 6).padding(.trailing, 8).padding(.vertical, 6)
+            .frame(maxWidth: 250, alignment: .leading)
+            .background(Capsule().fill(TH.card).shadow(color: TH.shadow, radius: 8, y: 4))
+            .overlay(Capsule().strokeBorder(pointed ? TH.brown : TH.honey, lineWidth: pointed ? 2.5 : 2))
+            .phaseAnimator(pointed ? [0, 1] : [0]) { card, phase in
+                card.offset(y: phase == 1 ? -5 : 0)                               // the one you came for bobs
+            } animation: { _ in .easeInOut(duration: 0.5) }
+        }
+        .buttonStyle(PressStyleButton())
+        .accessibilityLabel("\(chore.name), \(chore.reward) coins. Play")
+    }
+
+    /// Play a chore (tapped in its room): go there first if needed, then the game.
     private func play(_ chore: Chore) {
         decorating = false
         selectedID = nil
@@ -663,7 +842,7 @@ struct HouseView: View {
         }()
         return VStack(alignment: .center, spacing: 0) {
             Text("You can't decorate \(here)")
-                .font(.system(size: 17, weight: .heavy, design: .rounded))
+                .font(OB.title(17))
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 10) {
@@ -672,11 +851,11 @@ struct HouseView: View {
                     withAnimation(.easeOut(duration: 0.2)) { leaveToTry = nil }
                 } label: {
                     Text("Stay here")
-                        .font(.system(size: 14, weight: .heavy, design: .rounded))
+                        .font(OB.title(14))
                         .foregroundStyle(ink)
                         .padding(.horizontal, 16).frame(height: 40)
-                        .background(RoundedRectangle(cornerRadius: 14).fill(Color(hex: "#FFFDF7")))
-                        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(ink, lineWidth: 2))
+                        .background(RoundedRectangle(cornerRadius: 14).fill(TH.card))
+                        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(TH.honey, lineWidth: 2))
                 }
                 .buttonStyle(PressStyleButton())
                 Button {
@@ -685,11 +864,10 @@ struct HouseView: View {
                     go(pick)
                 } label: {
                     Text("Go to my deck")
-                        .font(.system(size: 14, weight: .heavy, design: .rounded))
-                        .foregroundStyle(.white)
+                        .font(OB.title(14))
+                        .foregroundStyle(TH.butter)
                         .padding(.horizontal, 16).frame(height: 40)
-                        .background(RoundedRectangle(cornerRadius: 14).fill(accent).shadow(color: ink, radius: 0, y: 3))
-                        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(ink, lineWidth: 2))
+                        .background(RoundedRectangle(cornerRadius: 14).fill(accent).shadow(color: TH.shadow, radius: 6, y: 3))
                 }
                 .buttonStyle(PressStyleButton())
             }
@@ -698,8 +876,8 @@ struct HouseView: View {
         .foregroundStyle(ink)
         .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 16)
         .fixedSize()
-        .background(RoundedRectangle(cornerRadius: 20).fill(Color(hex: "#FFF8EC")).shadow(color: wood.opacity(0.25), radius: 0, y: 4))
-        .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(wood, lineWidth: 2.5))
+        .background(RoundedRectangle(cornerRadius: 20).fill(TH.card).shadow(color: TH.shadow, radius: 6, y: 3))
+        .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(TH.honey, lineWidth: 2))
     }
 
     // MARK: - Trying a space on the tree
@@ -848,16 +1026,20 @@ struct HouseView: View {
             // The name sign sits exactly in the middle of the screen, whatever is on either side of it.
             ZStack(alignment: .top) {
                 HStack(alignment: .top) {
-                    if store.currentRoom != nil {
-                        roundButton("chevron.left", label: "Back to the tree") {
-                            Sound.play("sfx_door_close")
-                            decorating = false
-                            store.enterRoom(nil)
+                    VStack(alignment: .leading, spacing: 10) {
+                        if store.currentRoom != nil {
+                            roundButton("chevron.left", label: "Back to the tree") {
+                                Sound.play("sfx_door_close")
+                                decorating = false
+                                store.enterRoom(nil)
+                            }
+                            .spotlightTarget("back")
+                        } else {
+                            // House code, players, permissions, nickname.
+                            roundButton("person.2.fill", label: "House settings") { showSettings = true }
                         }
-                        .spotlightTarget("back")
-                    } else {
-                        // House code, players, permissions, nickname.
-                        roundButton("person.2.fill", label: "House settings") { showSettings = true }
+                        // Your level (tap: the task board).
+                        if !decorating, !GameConfig.cleanUI { levelButton }
                     }
                     Spacer(minLength: 4)
                     VStack(alignment: .trailing, spacing: 10) {
@@ -872,6 +1054,10 @@ struct HouseView: View {
                             }
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { coinPillFrame = $0 }
                         if !decorating { activitiesButton }
+                        // The task board is the notice board painted on the big deck's trunk (RoomScene.onTaskBoard).
+                        // Only an older tree's plaza, which has no board in its picture, gets a button instead.
+                        if !decorating, !GameConfig.cleanUI, let room = store.currentRoom, room.id == store.bigDeckRoomID,
+                           Treehouse.taskBoardArea(for: room) == nil { boardButton }
                     }
                 }
                 VStack(spacing: 8) {
@@ -908,7 +1094,7 @@ struct HouseView: View {
         if let room = store.currentRoom {
             VStack(spacing: 4) {
                 Text(store.displayName(of: room))
-                    .font(.system(size: 18, weight: .heavy, design: .rounded)).lineLimit(1)
+                    .font(OB.title(18)).lineLimit(1)
                     .minimumScaleFactor(0.6)            // "Your peach pod" fits on a 375-pt phone
                 if let line = store.statusLine(for: room) {
                     Text(line).font(OB.text(11))
@@ -934,7 +1120,7 @@ struct HouseView: View {
     /// The tree's name on its wooden sign, with a small line under it.
     private func treeSign(_ line: String) -> some View {
         let name = store.house?.name ?? "Maple Tree"
-        let font = { (size: CGFloat) in Font.system(size: size, weight: .heavy, design: .rounded) }
+        let font = { (size: CGFloat) in OB.title(size) }
         return VStack(spacing: 2) {
             // The sign is only ~95 pt wide (clear of the coins), and a name can be 18 letters: big on one line if it
             // fits, a bit smaller if not, and on two lines for the longest (it was cut off with "…" before).
@@ -944,8 +1130,8 @@ struct HouseView: View {
                 Text(name).font(font(16)).lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.7)
             }
             Text(line)
-                .font(.system(size: 10, weight: .bold, design: .rounded))
-                .foregroundStyle(Color(hex: "#7A746C"))
+                .font(OB.text(10))
+                .foregroundStyle(TH.soft)
                 .lineLimit(1).minimumScaleFactor(0.8)
         }
         .foregroundStyle(ink)
@@ -986,7 +1172,8 @@ struct HouseView: View {
                 store.status = "Oops, you can't decorate the tree itself. Go into a room first!"
             }
         } label: {
-            pillArt(allowed ? "ui_decorate_pill" : "ui_decorate_locked", locked: !allowed)
+            actionPill("Decorate", icon: allowed ? "paintbrush.pointed.fill" : "lock.fill",
+                       style: allowed ? .main : .locked)
         }
         .buttonStyle(PressStyleButton())
         .accessibilityLabel(allowed ? "Decorate" : "Decorate, locked")
@@ -994,26 +1181,70 @@ struct HouseView: View {
 
     /// The Shop: ChatGPT's cream pill with the shop cart.
     private var shopButton: some View {
-        Button { tap(.store) } label: { pillArt("ui_shop_pill", locked: false) }
+        Button { tap(.store) } label: { actionPill("Shop", icon: "bag.fill", style: .plain) }
             .buttonStyle(PressStyleButton())
             .accessibilityLabel("Shop")
     }
 
-    /// A pill button's picture, 46 pt tall. The locked Decorate uses its own grey picture if it's there; until then
-    /// the coral one, greyed, with a padlock over the brush.
-    @ViewBuilder
-    private func pillArt(_ name: String, locked: Bool) -> some View {
-        if let image = NodeFactory.image(named: name) {
-            Image(uiImage: image).resizable().scaledToFit().frame(height: 46)
-        } else if let image = NodeFactory.image(named: "ui_decorate_pill") {
-            Image(uiImage: image).resizable().scaledToFit().frame(height: 46)
-                .grayscale(1).brightness(0.12).opacity(0.9)
-                .overlay(alignment: .leading) {
-                    Image(systemName: "lock.fill").font(.system(size: 17, weight: .heavy)).foregroundStyle(ink)
-                        .frame(width: 34, height: 34)
-                        .background(Circle().fill(Color(hex: "#D9D2C8")))
-                        .padding(.leading, 9)
-                }
+    private enum PillStyle { case plain, main, locked }
+
+    /// Shop and Decorate at the bottom right, the same width, one line each (Rumik, 18 Nov: drawn icons, the standard
+    /// title font). Shop: a cream pill with a honey edge. Decorate (option A1, "brick"): brown pushed toward red, with a
+    /// coral disc behind the brush and a cream ring, so it's seen at once on the wood without looking like a warning.
+    /// Where you can't decorate: a pale pill with a padlock, and tapping it says why.
+    private static let decorateBrick = Color(hex: "#9C4733")     // ui-ok: Decorate's brick (option A1)
+    private static let decorateCoral = Color(hex: "#F08E6E")     // ui-ok: the disc behind the brush
+
+    private func actionPill(_ title: String, icon: String, style: PillStyle) -> some View {
+        let fill: Color = style == .main ? Self.decorateBrick : (style == .locked ? TH.off : TH.card)
+        let ink: Color = style == .main ? TH.card : (style == .locked ? TH.soft : TH.brown)
+        let disc: Color = style == .main ? Self.decorateCoral : (style == .locked ? TH.card.opacity(0.6) : TH.panel)
+        return HStack(spacing: 9) {
+            Image(systemName: icon)
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(style == .main ? TH.card : ink)
+                .frame(width: 34, height: 34)
+                .background(Circle().fill(disc))
+            Text(title)
+                .font(OB.title(19))
+                .lineLimit(1)
+                .fixedSize()                       // never on two lines
+                .frame(maxWidth: .infinity)        // centred in the space beside the icon
+        }
+        .foregroundStyle(ink)
+        .padding(.leading, 7).padding(.trailing, 12)
+        .frame(width: 156, height: 48)
+        .background(Capsule().fill(fill).shadow(color: style == .main ? Self.decorateBrick.opacity(0.45) : TH.shadow,
+                                                radius: 8, y: 4))
+        .overlay(Capsule().strokeBorder(style == .main ? TH.card : TH.honey, lineWidth: style == .main ? 2.5 : 2))
+    }
+
+    /// The stars sign's paper changes when this does.
+    private var starsSignKey: String {
+        let week = Progression.weekKey()
+        let parts = StarCategory.all.prefix(3).map { c -> String in
+            let star = store.stars(c, week: week)
+            return c.id + ":" + star.players.joined(separator: ",") + ":\(star.count)"
+        }
+        let names = store.house.map { h in h.members.map { h.name(of: $0) }.joined() } ?? ""
+        return parts.joined(separator: "|") + names
+    }
+
+    /// This week's stars, drawn for the sign on the big deck (avatar and name of each star).
+    private func starsSignImage() -> UIImage? {
+        let renderer = ImageRenderer(content: StarsSignPaper(rows: starsSignRows))
+        renderer.scale = 3
+        return renderer.uiImage
+    }
+
+    private var starsSignRows: [StarsSignPaper.Row] {
+        let week = Progression.weekKey()
+        return StarCategory.all.prefix(3).map { c in
+            let star = store.stars(c, week: week)
+            let who = star.players.first
+            return StarsSignPaper.Row(title: c.title, count: star.count, unit: c.unit,
+                                      name: who.map { $0 == store.uid ? "You" : (store.house?.name(of: $0) ?? "") },
+                                      look: who.map { store.displayLook(of: $0) })
         }
     }
 
@@ -1031,6 +1262,10 @@ struct HouseView: View {
                 },
             editable: store.canEdit(room) && decorating,
             selectedID: selectedID,
+            // The chores waiting here, as little animated props (not while decorating, shopping or playing).
+            chores: decorating || showStore || playing != nil || store.tryOn != nil ? []
+                : store.readyChores(in: room.id).map { .init(id: $0.id, game: $0.game.id) },
+            pointedChore: pointedChore)
             extras: scrap.extras(for: room))
         return GeometryReader { geo in
             SpriteView(scene: holder.scene)
@@ -1123,7 +1358,7 @@ struct HouseView: View {
             .buttonStyle(PressStyleButton())
             .accessibilityLabel(trying ? "Buy it for \(price) coins" : "Done")
         }
-        .shadow(color: ink.opacity(0.18), radius: 0, y: 2)
+        .shadow(color: TH.shadow, radius: 6, y: 3)
     }
 
     /// ChatGPT's hand-drawn ✕ and ✓ (15 Nov; Shannon picked the cream pair), or a plain circle if the picture is missing.
@@ -1137,7 +1372,7 @@ struct HouseView: View {
                 .foregroundStyle(.white)
                 .frame(width: size, height: size)
                 .background(Circle().fill(Color(hex: color)))
-                .overlay(Circle().strokeBorder(ink, lineWidth: 2))
+                .overlay(Circle().strokeBorder(TH.honey, lineWidth: 2))
         }
     }
 
@@ -1157,15 +1392,15 @@ struct HouseView: View {
     private var statusText: some View {
         if let message = toast {
             Text(message)
-                .font(.system(size: 13, weight: .bold, design: .rounded))
+                .font(OB.text(13))
                 .foregroundStyle(ink)
                 .multilineTextAlignment(.center)
                 .lineLimit(3)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
-                .background(RoundedRectangle(cornerRadius: 16).fill(cream).shadow(color: wood.opacity(0.25), radius: 0, y: 3))
-                .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(wood, lineWidth: 2))
+                .background(RoundedRectangle(cornerRadius: 16).fill(cream).shadow(color: TH.shadow, radius: 6, y: 3))
+                .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(TH.honey, lineWidth: 2))
                 .transition(.move(edge: .top).combined(with: .opacity))
                 .allowsHitTesting(false)
         }
@@ -1195,9 +1430,9 @@ struct HouseView: View {
         let mine = room.kind == .bedroom && room.ownerID == store.uid
         let tab = onTree ? .space : (mine ? trayTab : .furniture)
         return VStack(spacing: 8) {
-            Capsule().fill(Color(hex: "#DDD3C3")).frame(width: 40, height: 5)
+            Capsule().fill(TH.honey).frame(width: 40, height: 5)
             HStack(spacing: 6) {
-                Text(onTree ? "Your deck" : "Decorate").font(.system(size: 16, weight: .heavy, design: .rounded))
+                Text(onTree ? "Your deck" : "Decorate").font(OB.title(16))
                 Spacer()
                 if onTree {
                     lockedTrayTab(.furniture)
@@ -1259,12 +1494,12 @@ struct HouseView: View {
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: "lock.fill").font(.system(size: 10, weight: .heavy))
-                Text(tab.rawValue).font(.system(size: 12, weight: .heavy, design: .rounded))
+                Text(tab.rawValue).font(OB.title(12))
             }
-            .foregroundStyle(Color(hex: "#9A948C"))
+            .foregroundStyle(TH.soft)
             .padding(.horizontal, 10).padding(.vertical, 5)
-            .background(Capsule().fill(Color(hex: "#EEE9E1")))
-            .overlay(Capsule().strokeBorder(Color(hex: "#B9B2A8"), lineWidth: 2))
+            .background(Capsule().fill(TH.off))
+            .overlay(Capsule().strokeBorder(TH.honey, lineWidth: 2))
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(tab.rawValue), locked on the tree")
@@ -1276,10 +1511,10 @@ struct HouseView: View {
         let owned = ItemCatalog.all.filter { store.wallet.count($0.id) > 0 && Treehouse.fits($0.id, in: room) }
         if owned.isEmpty {
             VStack(spacing: 4) {
-                Text("Your storage is empty").font(.system(size: 13, weight: .heavy, design: .rounded))
+                Text("Your storage is empty").font(OB.title(13))
                 Text("Buy furniture in the Shop, or tap a piece in the room and tap the red X to put it away.")
-                    .font(.system(size: 11, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Color(hex: "#7A746C"))
+                    .font(OB.text(11))
+                    .foregroundStyle(TH.soft)
                     .multilineTextAlignment(.center)
                 Button {
                     decorating = false
@@ -1380,6 +1615,63 @@ struct HouseView: View {
         .buttonStyle(.plain)
     }
 
+    // MARK: - Level, task board
+
+    /// Your level under the back / settings button: tap for the task board.
+    private var levelButton: some View {
+        let step = Progression.inLevel(store.progress.xp)
+        return Button {
+            Haptics.selection()
+            Sound.play("ui_sheet_up")
+            showBoard = true
+        } label: {
+            LevelBadge(level: store.level, fraction: Double(step.have) / Double(max(step.need, 1)), size: 46)
+                .shadow(color: TH.shadow, radius: 4, y: 2)
+        }
+        .buttonStyle(PressStyleButton())
+        .accessibilityLabel("Level \(store.level), \(step.have) of \(step.need) XP. Task board")
+    }
+
+    /// The task board as a button: only on an older tree's plaza, whose picture has no board painted on it.
+    private var boardButton: some View {
+        Button {
+            Haptics.selection()
+            Sound.play("ui_sheet_up")
+            showBoard = true
+        } label: {
+            Image(systemName: "list.clipboard.fill")
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(TH.brown)
+                .frame(width: 54, height: 54)
+                .background(Circle().fill(TH.card).shadow(color: TH.shadow, radius: 4, y: 2))
+                .overlay(Circle().strokeBorder(TH.honey, lineWidth: 2))
+                .overlay(alignment: .topTrailing) {
+                    if store.rewardsWaiting > 0 {
+                        Circle().fill(TH.alert).frame(width: 14, height: 14)
+                            .overlay(Circle().strokeBorder(TH.card, lineWidth: 2))
+                            .offset(x: 2, y: -2)
+                    }
+                }
+        }
+        .buttonStyle(PressStyleButton())
+        .accessibilityLabel(store.rewardsWaiting > 0 ? "Task board, rewards to collect" : "Task board")
+    }
+
+    /// "See them" on the level-up card: the Shop, at the first piece that just unlocked.
+    private func openShop(newAt level: Int) {
+        let pieces = Progression.newPieces(at: level)
+        let terraces = store.currentRoom.map(Treehouse.isTerraces) ?? false
+        let aisle = ItemCatalog.aisles.first { a in
+            Treehouse.terracesAisles.contains(a.name) == terraces && a.items.contains { pieces.contains($0) }
+        }
+        shopAisle = aisle?.name
+        shopScroll = aisle?.items.first { pieces.contains($0) }?.id
+        decorating = false
+        selectedID = nil
+        Sound.play("shop_open")
+        showStore = true
+    }
+
     // MARK: - Tab bar
 
     /// Activities: a round button under the coins, with how many chores are waiting. (The rooms no longer show their
@@ -1395,14 +1687,21 @@ struct HouseView: View {
                 }
             }
                 .frame(width: 60, height: 60)
-                .shadow(color: wood.opacity(0.25), radius: 0, y: 3)
+                .shadow(color: TH.shadow, radius: 6, y: 3)
                 .overlay(alignment: .topTrailing) {
+                    if waiting == 0, store.rewardsWaiting > 0 {
+                        // Nothing to play, but something to collect on the task board.
+                        Circle().fill(TH.alert)
+                            .frame(width: 16, height: 16)
+                            .overlay(Circle().strokeBorder(cream, lineWidth: 2))
+                            .offset(x: 4, y: -4)
+                    }
                     if waiting > 0 {
                         Text("\(waiting)")
-                            .font(.system(size: 14, weight: .heavy, design: .rounded))
+                            .font(OB.title(14))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 6).frame(minWidth: 25, minHeight: 25)
-                            .background(Capsule().fill(Color(hex: "#C4552A")))
+                            .background(Capsule().fill(TH.alert))
                             .overlay(Capsule().strokeBorder(cream, lineWidth: 2))
                             .offset(x: 7, y: -7)
                     }

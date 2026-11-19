@@ -19,35 +19,34 @@ struct CoachCard: View {
     var button: String? = nil
     var onButton: () -> Void = {}
 
-    private let ink = Color(hex: "#3B3D40")
+    private let ink = TH.brown
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
                 ForEach(0..<3, id: \.self) { i in
                     Capsule()
-                        .fill(Color(hex: i < step ? "#7FA36B" : (i == step ? "#E9763D" : "#E8DCC8")))
+                        .fill((i < step ? TH.sage : (i == step ? TH.brown : TH.off)))
                         .frame(width: 22, height: 6)
                 }
                 Text("STEP \(min(step, 2) + 1) OF 3")
-                    .font(.system(size: 10.5, weight: .heavy, design: .rounded)).kerning(0.8)
-                    .foregroundStyle(Color(hex: "#8A6A4E"))
+                    .font(OB.title(10.5)).kerning(0.8)
+                    .foregroundStyle(TH.soft)
             }
             Text(title)
-                .font(.system(size: 16, weight: .heavy, design: .rounded))
+                .font(OB.title(16))
                 .padding(.top, 5).padding(.bottom, 2)
             Text(detail)
-                .font(.system(size: 13, weight: .bold, design: .rounded))
-                .foregroundStyle(Color(hex: "#6E5A48"))
+                .font(OB.text(13))
+                .foregroundStyle(TH.brown)
                 .fixedSize(horizontal: false, vertical: true)
             if let button {
                 Button(action: onButton) {
                     Text(button)
-                        .font(.system(size: 14, weight: .heavy, design: .rounded))
-                        .foregroundStyle(.white)
+                        .font(OB.title(14))
+                        .foregroundStyle(TH.butter)
                         .padding(.horizontal, 16).frame(height: 38)
-                        .background(RoundedRectangle(cornerRadius: 14).fill(Color(hex: "#E9763D")).shadow(color: ink, radius: 0, y: 3))
-                        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(ink, lineWidth: 2))
+                        .background(RoundedRectangle(cornerRadius: 14).fill(TH.brown).shadow(color: TH.shadow, radius: 6, y: 3))
                 }
                 .buttonStyle(.plain)
                 .padding(.top, 9)
@@ -57,8 +56,8 @@ struct CoachCard: View {
         .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 13)
         // as wide as its words need, no wider (Shannon, 16 Nov: a short step shouldn't have a long box)
         .frame(maxWidth: 320, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 20).fill(Color(hex: "#FFF8EC")).shadow(color: Color(hex: "#5A3D29").opacity(0.25), radius: 0, y: 4))
-        .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(Color(hex: "#5A3D29"), lineWidth: 2.5))
+        .background(RoundedRectangle(cornerRadius: 20).fill(TH.card).shadow(color: TH.shadow, radius: 6, y: 3))
+        .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(TH.honey, lineWidth: 2))
         .accessibilityElement(children: .combine)
     }
 }

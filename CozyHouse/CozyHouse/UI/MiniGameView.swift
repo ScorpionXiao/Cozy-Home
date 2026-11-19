@@ -188,18 +188,20 @@ struct MiniGameLayer: UIViewRepresentable {
 }
 
 /// The Activities tab: the chores waiting in the treehouse, room by room, with their coins. Tap one to go to its room
-/// and play it. A done chore leaves the list until it turns up again (Shannon, 15 Nov evening); the list checks every
+/// (Rumik, 18 Nov: only there; the chore waits at the bottom left of the room, and you tap it to play). A done chore leaves the list until it turns up again (Shannon, 15 Nov evening); the list checks every
 /// 30 s while it's open.
 struct ActivitiesSheet: View {
     @EnvironmentObject var store: HouseStore
+    /// "Today's tasks": the big deck's task board (TaskBoardView).
+    var onBoard: () -> Void = {}
     var onPlay: (Chore) -> Void
 
-    private let ink = Color(hex: "#4A2F1C")
-    private let wood = Color(hex: "#5A3D29")
+    private let ink = TH.brown
+    private let wood = TH.honey
     /// Warm parchment with the wooden outline of the Shop drawer and House settings (Shannon, 15 Nov evening: the white
     /// sheet stood out from the rest of the art).
-    private let parchment = Color(hex: "#F3E2C3")
-    private let card = Color(hex: "#FFF8EC")
+    private let parchment = TH.panel
+    private let card = TH.card
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
@@ -208,15 +210,16 @@ struct ActivitiesSheet: View {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(alignment: .center) {
                         // the wooden title tab, like House settings
-                        Text("Activities").font(.system(size: 22, weight: .heavy, design: .rounded))
+                        Text("Activities").font(OB.title(22))
                             .padding(.horizontal, 16).padding(.vertical, 7)
                             // The drop shadow sits under the tab only (on the whole view it doubled the letters).
-                            .background(RoundedRectangle(cornerRadius: 14).fill(Color(hex: "#F6E7C8"))
-                                .shadow(color: wood.opacity(0.25), radius: 0, y: 3))
-                            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(wood, lineWidth: 2.5))
+                            .background(RoundedRectangle(cornerRadius: 14).fill(TH.panel)
+                                .shadow(color: TH.shadow, radius: 6, y: 3))
+                            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(TH.honey, lineWidth: 2))
                         Spacer()
                         CoinPill(coins: store.wallet.coins)
                     }
+                    tasksLink
                     let list = groups(at: now)
                     if list.isEmpty {
                         allDone(now: now)
@@ -224,8 +227,8 @@ struct ActivitiesSheet: View {
                     ForEach(list, id: \.room.id) { group in
                         VStack(alignment: .leading, spacing: 8) {
                             Text(store.displayName(of: group.room))
-                                .font(.system(size: 15, weight: .heavy, design: .rounded))
-                                .foregroundStyle(Color(hex: "#7A5232"))
+                                .font(OB.title(15))
+                                .foregroundStyle(TH.brown)
                                 .padding(.leading, 4)
                             ForEach(group.chores) { chore in row(chore, now: now) }
                         }
@@ -242,9 +245,33 @@ struct ActivitiesSheet: View {
             UnevenRoundedRectangle(topLeadingRadius: 26, topTrailingRadius: 26)
                 .fill(parchment)
                 .overlay(UnevenRoundedRectangle(topLeadingRadius: 26, topTrailingRadius: 26)
-                    .strokeBorder(wood, lineWidth: 2.5))
+                    .strokeBorder(TH.honey, lineWidth: 2))
                 .padding(.bottom, -40)                // the outline's bottom edge stays off screen
         }
+    }
+
+    /// "Today's tasks 1 / 3 →": the task board, with an orange-red dot when there's something to collect.
+    private var tasksLink: some View {
+        let today = store.dayTasks
+        let done = today.map { t in t.tasks.filter(t.isDone).count } ?? 0
+        return Button(action: onBoard) {
+            HStack(spacing: 10) {
+                Image(systemName: "list.clipboard.fill").font(.system(size: 18, weight: .semibold))
+                Text("Today's tasks").font(OB.title(15.5))
+                Text("\(done) / \(today?.tasks.count ?? 3)").font(OB.text(13)).foregroundStyle(TH.soft)
+                if store.rewardsWaiting > 0 {
+                    Circle().fill(TH.alert).frame(width: 9, height: 9)
+                }
+                Spacer()
+                Text("Lv \(store.level)").font(OB.title(13)).foregroundStyle(TH.soft)
+                Image(systemName: "chevron.right").font(.system(size: 13, weight: .bold))
+            }
+            .foregroundStyle(TH.brown)
+            .padding(.horizontal, 14).frame(height: 50)
+            .thCard(radius: 18)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Today's tasks, \(done) of \(today?.tasks.count ?? 3) done. Open the task board")
     }
 
     private struct Group { let room: Room; let chores: [Chore] }
@@ -262,17 +289,17 @@ struct ActivitiesSheet: View {
     private func allDone(now: Date) -> some View {
         let next = store.chores.compactMap { store.readyAgain($0) }.filter { $0 > now }.min()
         return VStack(spacing: 6) {
-            Text("All done!").font(.system(size: 18, weight: .heavy, design: .rounded))
+            Text("All done!").font(OB.title(18))
             Text(next.map { "The next chore turns up in \(Self.duration(from: now, to: $0))." }
                  ?? "New chores turn up in a while.")
-                .font(.system(size: 13.5, weight: .bold, design: .rounded))
-                .foregroundStyle(Color(hex: "#8A6240"))
+                .font(OB.text(13.5))
+                .foregroundStyle(TH.soft)
                 .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 26)
-        .background(RoundedRectangle(cornerRadius: 18).fill(card).shadow(color: wood.opacity(0.22), radius: 0, y: 4))
-        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(wood, lineWidth: 2))
+        .background(RoundedRectangle(cornerRadius: 18).fill(card).shadow(color: TH.shadow, radius: 6, y: 3))
+        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(TH.honey, lineWidth: 2))
     }
 
     private static func duration(from now: Date, to date: Date) -> String {
@@ -288,32 +315,32 @@ struct ActivitiesSheet: View {
                 // red "!" at its top right.
                 choreIcon(chore)
                     .frame(width: 52, height: 52)
-                    .background(RoundedRectangle(cornerRadius: 14).fill(Color(hex: "#F6E7C8")))
-                    .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color(hex: "#D9B98C"), lineWidth: 2))
+                    .background(RoundedRectangle(cornerRadius: 14).fill(TH.panel))
+                    .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(TH.honey, lineWidth: 2))
                     .overlay(alignment: .topTrailing) {
                         Text("!")
-                            .font(.system(size: 13, weight: .black, design: .rounded))
+                            .font(OB.title(13))
                             .foregroundStyle(.white)
                             .frame(width: 22, height: 22)
-                            .background(Circle().fill(Color(hex: "#D9503A")))
-                            .overlay(Circle().strokeBorder(wood, lineWidth: 1.8))
+                            .background(Circle().fill(TH.alert))
+                            .overlay(Circle().strokeBorder(TH.honey, lineWidth: 2))
                             .offset(x: 7, y: -7)
                     }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(chore.name).font(.system(size: 15, weight: .heavy, design: .rounded))
+                    Text(chore.name).font(OB.title(15))
                     Text(chore.todo)
-                        .font(.system(size: 12, weight: .bold, design: .rounded))
-                        .foregroundStyle(Color(hex: "#8A6240"))
+                        .font(OB.text(12))
+                        .foregroundStyle(TH.soft)
                 }
                 Spacer(minLength: 4)
                 HStack(spacing: 4) {
                     CoinDot(size: 14)
-                    Text("+\(chore.reward)").font(.system(size: 14, weight: .heavy, design: .rounded))
+                    Text("+\(chore.reward)").font(OB.title(14))
                 }
             }
             .padding(.horizontal, 12).padding(.vertical, 10)
-            .background(RoundedRectangle(cornerRadius: 18).fill(card).shadow(color: wood.opacity(0.22), radius: 0, y: 4))
-            .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(wood, lineWidth: 2.2))
+            .background(RoundedRectangle(cornerRadius: 18).fill(card).shadow(color: TH.shadow, radius: 6, y: 3))
+            .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(TH.honey, lineWidth: 2))
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(chore.name), \(chore.reward) coins")
@@ -326,7 +353,7 @@ struct ActivitiesSheet: View {
         if let image = NodeFactory.image(named: "chore_" + chore.game.id) {
             Image(uiImage: image).resizable().scaledToFit().padding(6)
         } else {
-            Text("!").font(.system(size: 20, weight: .black, design: .rounded))
+            Text("!").font(OB.title(20))
         }
     }
 }

@@ -18,13 +18,13 @@ struct HouseSettingsView: View {
     @AppStorage(Sound.musicKey) private var musicOn = true
     @AppStorage(Sound.effectsKey) private var effectsOn = true
 
-    private let ink = Color(hex: "#4A2F1C")
-    private let soft = Color(hex: "#8A6240")
-    private let wood = Color(hex: "#5A3D29")
-    private let paper = Color(hex: "#FBF4E9")
-    private let card = Color(hex: "#FFF8EC")
-    private let accent = Color(hex: "#E9763D")
-    private let leaf = Color(hex: "#7FA36B")
+    private let ink = TH.brown
+    private let soft = TH.soft
+    private let wood = TH.honey
+    private let paper = TH.panel
+    private let card = TH.card
+    private let accent = TH.brown
+    private let leaf = TH.sage
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
@@ -65,17 +65,17 @@ struct HouseSettingsView: View {
     private func titleTab(_ house: House) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(house.name)
-                .font(.system(size: 26, weight: .heavy, design: .rounded))
+                .font(OB.title(26))
                 .lineLimit(1).minimumScaleFactor(0.7)
             Text(store.isOwner ? "YOUR TREEHOUSE" : "OUR TREEHOUSE")
-                .font(.system(size: 11, weight: .heavy, design: .rounded)).kerning(1)
+                .font(OB.title(11)).kerning(1)
                 .foregroundStyle(soft)
         }
         .padding(.horizontal, 18).padding(.vertical, 10)
         // The drop shadow sits under the tab only (on the whole view it doubled the letters).
-        .background(RoundedRectangle(cornerRadius: 14).fill(Color(hex: "#F6E7C8"))
-            .shadow(color: wood.opacity(0.25), radius: 0, y: 3))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(wood, lineWidth: 2.5))
+        .background(RoundedRectangle(cornerRadius: 14).fill(TH.panel)
+            .shadow(color: TH.shadow, radius: 6, y: 3))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(TH.honey, lineWidth: 2))
         .padding(.trailing, 60)         // clear of the ✕
     }
 
@@ -85,9 +85,9 @@ struct HouseSettingsView: View {
                 .font(.system(size: 15, weight: .heavy))
                 .foregroundStyle(ink)
                 .frame(width: 40, height: 40)
-                .background(Circle().fill(Color(hex: "#E8BE90")))
-                .overlay(Circle().strokeBorder(wood, lineWidth: 2.5))
-                .shadow(color: wood.opacity(0.35), radius: 0, y: 3)
+                .background(Circle().fill(TH.panel))
+                .overlay(Circle().strokeBorder(TH.honey, lineWidth: 2))
+                .shadow(color: TH.shadow, radius: 6, y: 3)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Close")
@@ -97,20 +97,20 @@ struct HouseSettingsView: View {
                                         @ViewBuilder _ content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             if let title {
-                Text(title).font(.system(size: 17, weight: .heavy, design: .rounded))
+                Text(title).font(OB.title(17))
             }
             content()
             if let note {
                 Text(note)
-                    .font(.system(size: 12.5, weight: .bold, design: .rounded))
+                    .font(OB.text(12.5))
                     .foregroundStyle(soft)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 22).fill(card).shadow(color: wood.opacity(0.22), radius: 0, y: 4))
-        .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(wood, lineWidth: 2.5))
+        .background(RoundedRectangle(cornerRadius: 22).fill(card).shadow(color: TH.shadow, radius: 6, y: 3))
+        .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(TH.honey, lineWidth: 2))
     }
 
     private func chunkyButton(_ title: String, icon: String? = nil, filled: Bool = true, danger: Bool = false,
@@ -122,32 +122,31 @@ struct HouseSettingsView: View {
     private func chunkyLabel(_ title: String, icon: String? = nil, filled: Bool = true, danger: Bool = false) -> some View {
         HStack(spacing: 7) {
             if let icon { Image(systemName: icon).font(.system(size: 14, weight: .heavy)) }
-            Text(title).font(.system(size: 15.5, weight: .heavy, design: .rounded))
+            Text(title).font(OB.title(15.5))
         }
-        .foregroundStyle(filled ? .white : (danger ? Color(hex: "#B5432A") : ink))
+        .foregroundStyle(filled ? TH.butter : (danger ? TH.danger : ink))
         .frame(maxWidth: .infinity).frame(height: 46)
         .background(RoundedRectangle(cornerRadius: 16)
-            .fill(filled ? (danger ? Color(hex: "#D9503A") : accent) : Color(hex: "#FFFDF7"))
-            .shadow(color: wood, radius: 0, y: 3))
-        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(danger && !filled ? Color(hex: "#B5432A") : wood, lineWidth: 2))
+            .fill(filled ? (danger ? TH.danger : accent) : TH.card)
+            .shadow(color: TH.shadow, radius: 6, y: 3))
+        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(filled ? .clear : (danger ? TH.danger : wood), lineWidth: 2))
     }
 
     private func field(_ placeholder: String, text: Binding<String>, onSave: @escaping () -> Void) -> some View {
         HStack(spacing: 8) {
-            TextField("", text: text, prompt: Text(placeholder).foregroundColor(Color(hex: "#C9AE8A")))
-                .font(.system(size: 16, weight: .bold, design: .rounded))
+            TextField("", text: text, prompt: Text(placeholder).foregroundColor(TH.soft))
+                .font(OB.text(16))
                 .submitLabel(.done)
                 .onSubmit { Haptics.light(); Sound.play("ui_save"); onSave() }
                 .padding(.horizontal, 12).frame(height: 44)
-                .background(RoundedRectangle(cornerRadius: 14).fill(Color(hex: "#FFFDF7")))
-                .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color(hex: "#D9C4A3"), lineWidth: 2))
+                .background(RoundedRectangle(cornerRadius: 14).fill(TH.card))
+                .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(TH.honey, lineWidth: 2))
             Button { Haptics.light(); Sound.play("ui_save"); onSave() } label: {
                 Text("Save")
-                    .font(.system(size: 15, weight: .heavy, design: .rounded))
-                    .foregroundStyle(.white)
+                    .font(OB.title(15))
+                    .foregroundStyle(TH.butter)
                     .padding(.horizontal, 16).frame(height: 44)
-                    .background(RoundedRectangle(cornerRadius: 14).fill(leaf).shadow(color: wood, radius: 0, y: 3))
-                    .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(wood, lineWidth: 2))
+                    .background(RoundedRectangle(cornerRadius: 14).fill(accent).shadow(color: TH.shadow, radius: 6, y: 3))
             }
             .buttonStyle(.plain)
         }
@@ -160,10 +159,10 @@ struct HouseSettingsView: View {
             HStack(spacing: 8) {
                 ForEach(Array(house.id.enumerated()), id: \.offset) { pair in
                     Text(String(pair.element))
-                        .font(.system(size: 30, weight: .black, design: .rounded))
+                        .font(OB.title(30))
                         .frame(maxWidth: .infinity).frame(height: 62)
-                        .background(RoundedRectangle(cornerRadius: 14).fill(Color(hex: "#FBEFD0")))
-                        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color(hex: "#E3D3B5"), lineWidth: 2))
+                        .background(RoundedRectangle(cornerRadius: 14).fill(TH.panel))
+                        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(TH.honey, lineWidth: 2))
                 }
             }
             .accessibilityElement(children: .ignore)
@@ -193,24 +192,24 @@ struct HouseSettingsView: View {
                 ForEach(house.members, id: \.self) { member in
                     HStack(spacing: 10) {
                         AvatarFace(look: store.displayLook(of: member), size: 38)
-                            .overlay(Circle().strokeBorder(wood, lineWidth: 2))
+                            .overlay(Circle().strokeBorder(TH.honey, lineWidth: 2))
                             .overlay(alignment: .bottomTrailing) {
-                                Circle().fill(isOnline(member) ? leaf : Color(hex: "#CDBFAE"))
+                                Circle().fill(isOnline(member) ? leaf : TH.off)
                                     .frame(width: 11, height: 11)
                                     .overlay(Circle().strokeBorder(card, lineWidth: 2))
                             }
                         VStack(alignment: .leading, spacing: 1) {
                             Text(member == store.uid ? "\(house.name(of: member)) (you)" : house.name(of: member))
-                                .font(.system(size: 15.5, weight: .heavy, design: .rounded))
+                                .font(OB.title(15.5))
                             if let line = whereIs(member) {
-                                Text(line).font(.system(size: 12, weight: .bold, design: .rounded)).foregroundStyle(soft)
+                                Text(line).font(OB.text(12)).foregroundStyle(soft)
                             }
                         }
                         Spacer(minLength: 4)
                         if member == house.ownerID { chip("Owner") }
                     }
                     .padding(.horizontal, 10).padding(.vertical, 8)
-                    .background(RoundedRectangle(cornerRadius: 14).fill(Color(hex: "#FFF1E2")))
+                    .background(RoundedRectangle(cornerRadius: 14).fill(TH.panel))
                 }
             }
         }
@@ -218,11 +217,11 @@ struct HouseSettingsView: View {
 
     private func chip(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 11.5, weight: .heavy, design: .rounded))
-            .foregroundStyle(.white)
+            .font(OB.title(11.5))
+            .foregroundStyle(TH.brown)
             .padding(.horizontal, 9).padding(.vertical, 3)
-            .background(Capsule().fill(Color(hex: "#D9A834")))
-            .overlay(Capsule().strokeBorder(wood, lineWidth: 1.5))
+            .background(Capsule().fill(TH.butter))
+            .overlay(Capsule().strokeBorder(TH.honey, lineWidth: 1.5))
     }
 
     /// Who may decorate: your room (you decide) and, for the house owner, the shared rooms. Only once a friend has
@@ -243,20 +242,20 @@ struct HouseSettingsView: View {
     private func permissionRow(_ room: Room, house: House) -> some View {
         let others = house.members.filter { $0 != store.uid && $0 != room.ownerID && !(room.kind == .shared && $0 == house.ownerID) }
         return VStack(alignment: .leading, spacing: 6) {
-            Text(store.displayName(of: room)).font(.system(size: 14, weight: .heavy, design: .rounded)).foregroundStyle(soft)
+            Text(store.displayName(of: room)).font(OB.title(14)).foregroundStyle(soft)
             ForEach(others, id: \.self) { member in
                 Toggle(isOn: Binding(get: { store.canEdit(room, player: member) },
                                      set: { store.setPermission($0, for: member, in: room) })) {
                     HStack(spacing: 8) {
                         AvatarFace(look: store.displayLook(of: member), size: 26)
-                        Text(house.name(of: member)).font(.system(size: 15, weight: .bold, design: .rounded))
+                        Text(house.name(of: member)).font(OB.text(15))
                     }
                 }
                 .tint(leaf)
             }
         }
         .padding(10)
-        .background(RoundedRectangle(cornerRadius: 14).fill(Color(hex: "#FFF1E2")))
+        .background(RoundedRectangle(cornerRadius: 14).fill(TH.panel))
     }
 
     /// Your character and name. (Changing your character moved here from "My treehouses", which is off for the first
@@ -276,14 +275,14 @@ struct HouseSettingsView: View {
             field("Nickname", text: $nickname) { store.setNickname(nickname) }
             VStack(spacing: 0) {
                 switchRow("Music", icon: "music.note", isOn: $musicOn) { _ in Sound.musicSettingChanged() }
-                Divider().overlay(Color(hex: "#E7D7BF"))
+                Divider().overlay(TH.honey)
                 switchRow("Sound effects", icon: "speaker.wave.2.fill", isOn: $effectsOn) { on in if on { Sound.play("ui_pop") } }
-                Divider().overlay(Color(hex: "#E7D7BF"))
+                Divider().overlay(TH.honey)
                 switchRow("Vibration", icon: "iphone.radiowaves.left.and.right", isOn: $hapticsOn) { on in if on { Haptics.light() } }
             }
             .padding(.horizontal, 12)
-            .background(RoundedRectangle(cornerRadius: 14).fill(Color(hex: "#FFFDF7")))
-            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color(hex: "#D9C4A3"), lineWidth: 2))
+            .background(RoundedRectangle(cornerRadius: 14).fill(TH.card))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(TH.honey, lineWidth: 2))
         }
     }
 
@@ -291,7 +290,7 @@ struct HouseSettingsView: View {
     private func switchRow(_ title: String, icon: String, isOn: Binding<Bool>, changed: @escaping (Bool) -> Void) -> some View {
         Toggle(isOn: isOn) {
             Label(title, systemImage: icon)
-                .font(.system(size: 15.5, weight: .bold, design: .rounded))
+                .font(OB.text(15.5))
                 .foregroundStyle(ink)
         }
         .tint(leaf)

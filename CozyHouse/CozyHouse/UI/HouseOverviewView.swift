@@ -349,7 +349,7 @@ struct HouseOverviewView: View {
             .buttonStyle(PressStyleButton())
             .accessibilityLabel(owned ? "Use the \(kind.name)" : "Buy the \(kind.name) for \(kind.price) coins")
         }
-        .shadow(color: Color(hex: "#3B3D40").opacity(0.18), radius: 0, y: 2)
+        .shadow(color: TH.shadow, radius: 6, y: 3)
         .position(x: f.center.x, y: max(trialButtonsY(entry, kind: kind, frame: f, s: s), 40))
         .transition(.opacity)
     }
@@ -397,11 +397,11 @@ struct HouseOverviewView: View {
     private func emptySpot(_ spot: TreeCatalog.Spot, s: CGFloat) -> some View {
         Button(action: onInvite) {
             Label("Invite a friend", systemImage: "person.badge.plus")
-                .font(.system(size: 13, weight: .bold, design: .rounded))
-                .foregroundStyle(Color(hex: "#5A3D29"))
+                .font(OB.text(13))
+                .foregroundStyle(TH.brown)
                 .padding(.horizontal, 10).padding(.vertical, 6)
-                .background(Capsule().fill(Color(hex: "#FFFDF7").opacity(0.9)))
-                .overlay(Capsule().strokeBorder(style: StrokeStyle(lineWidth: 2, dash: [5])).foregroundStyle(Color(hex: "#5A3D29")))
+                .background(Capsule().fill(TH.card.opacity(0.9)))
+                .overlay(Capsule().strokeBorder(style: StrokeStyle(lineWidth: 2, dash: [5])).foregroundStyle(TH.honey))
         }
         .buttonStyle(.plain)
         .fixedSize()
