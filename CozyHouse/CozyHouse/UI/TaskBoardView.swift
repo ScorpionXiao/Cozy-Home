@@ -7,6 +7,10 @@ import SwiftUI
 struct TaskBoardView: View {
     @EnvironmentObject var store: HouseStore
     var onClose: () -> Void
+    /// The same painted board is the scrapbook's noticeboard (Mia): how many pages are pinned and how many are new.
+    var noticeboard: BoardTag? = nil
+    /// Opens the noticeboard's drawings (nil: no link).
+    var onNoticeboard: (() -> Void)? = nil
 
     enum Page: String, CaseIterable { case tasks = "Tasks", badges = "Badges" }
     @State private var page: Page = .tasks
@@ -16,6 +20,7 @@ struct TaskBoardView: View {
             header
             pageChips
                 .padding(.horizontal, 20).padding(.bottom, 10)
+            if let onNoticeboard { noticeboardLink(onNoticeboard).padding(.horizontal, 20).padding(.bottom, 10) }
             TimelineView(.periodic(from: .now, by: 30)) { context in
                 ScrollView(showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 12) {
@@ -77,6 +82,32 @@ struct TaskBoardView: View {
                 .buttonStyle(.plain)
             }
         }
+    }
+
+    /// "Drawings on the noticeboard · 2 new >": the scrapbook's pages pinned to this board.
+    private func noticeboardLink(_ open: @escaping () -> Void) -> some View {
+        let pages = noticeboard?.pages ?? 0
+        let fresh = noticeboard?.fresh ?? 0
+        return Button { Haptics.selection(); open() } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "pin.fill").font(.system(size: 15, weight: .bold))
+                Text("Drawings on the noticeboard").font(OB.title(14.5)).lineLimit(1).minimumScaleFactor(0.8)
+                Spacer(minLength: 4)
+                if fresh > 0 {
+                    Text("\(fresh) new").font(OB.title(12)).foregroundStyle(TH.card)
+                        .padding(.horizontal, 8).padding(.vertical, 2)
+                        .background(Capsule().fill(TH.alert))
+                } else {
+                    Text(pages == 0 ? "None yet" : (pages == 1 ? "1 page" : "\(pages) pages"))
+                        .font(OB.text(12)).foregroundStyle(TH.soft)
+                }
+                Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold))
+            }
+            .foregroundStyle(TH.brown)
+            .padding(.horizontal, 14).frame(height: 44)
+            .thCard(radius: 16)
+        }
+        .buttonStyle(.plain)
     }
 
     // MARK: Tasks

@@ -363,6 +363,9 @@ final class HouseStore: ObservableObject {
             refs += try await presenceRef(code).getDocuments().documents.map(\.reference)
             refs += try await playersRef(code).getDocuments().documents.map(\.reference)
             refs += try await dailyRef(code).getDocuments().documents.map(\.reference)
+            // the scrapbook's drawings and saved copies (Scrapbook/ScrapbookStore.swift)
+            refs += try await housesRef.document(code).collection("drawings").getDocuments().documents.map(\.reference)
+            refs += try await housesRef.document(code).collection("keepsakes").getDocuments().documents.map(\.reference)
             // Batches hold at most 500 writes.
             for start in stride(from: 0, to: refs.count, by: 450) {
                 let batch = db.batch()

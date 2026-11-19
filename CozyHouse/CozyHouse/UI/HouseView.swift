@@ -362,8 +362,6 @@ struct HouseView: View {
     /// The café, the sheets (settings, invite, task board, stars board, Activities...).
     private func withSheets<Content: View>(_ content: Content) -> some View {
         content
-        .background(Color(hex: "#F5EFE3").ignoresSafeArea())
-        .onChange(of: musicTrack, initial: true) { _, track in Sound.music(track) }
         .fullScreenCover(item: $scrapSession) { session in
             ZStack(alignment: .topLeading) {
                 ScrapbookView(payload: session.payload, onMessage: { type, body in scrapMessage(type, body) })
@@ -404,7 +402,15 @@ struct HouseView: View {
                 .environmentObject(store)
         }
         .sheet(isPresented: $showBoard) {
-            TaskBoardView(onClose: { showBoard = false })
+            // The painted board is both the task board and the scrapbook's noticeboard (Mia, 18 Nov): the task board
+            // opens, with a way to the noticeboard's drawings at its top.
+            TaskBoardView(onClose: { showBoard = false }, noticeboard: noticeboardTag, onNoticeboard: {
+                showBoard = false
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 350_000_000)     // after the task board has slid away
+                    scrapProp("board")
+                }
+            })
                 .environmentObject(store)
                 .onAppear { taskBoardOpened = true; holder.scene.taskBoardHint = false }
         }
@@ -499,6 +505,12 @@ struct HouseView: View {
     }
 
     // MARK: - The scrapbook (Scrapbook/)
+
+    /// The noticeboard's pages and new ones, for the task board's link to it (nil: no pages yet).
+    private var noticeboardTag: BoardTag? {
+        guard let deck = store.rooms.first(where: { $0.id == store.bigDeckRoomID }) else { return nil }
+        return scrap.extras(for: deck).board
+    }
 
     private func openScrapbook(_ screen: ScrapbookScreen) {
         scrapReady = false
@@ -1265,7 +1277,7 @@ struct HouseView: View {
             // The chores waiting here, as little animated props (not while decorating, shopping or playing).
             chores: decorating || showStore || playing != nil || store.tryOn != nil ? []
                 : store.readyChores(in: room.id).map { .init(id: $0.id, game: $0.game.id) },
-            pointedChore: pointedChore)
+            pointedChore: pointedChore,
             extras: scrap.extras(for: room))
         return GeometryReader { geo in
             SpriteView(scene: holder.scene)

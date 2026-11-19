@@ -172,9 +172,10 @@ final class RoomScene: SKScene {
         if rebuilt {
             rebuildRoom(new.room)
         }
-        if rebuilt || builtExtras != new.extras { layoutProps(new.extras) }
+        let propsMoved = rebuilt || builtExtras != new.extras
+        if propsMoved { layoutProps(new.extras) }
         gridLayer.isHidden = !new.editable
-        if old?.room != new.room || old?.chores != new.chores || old?.items != new.items
+        if propsMoved || old?.room != new.room || old?.chores != new.chores || old?.items != new.items
             || old?.pointedChore != new.pointedChore {
             placeChores()
         }
@@ -358,7 +359,7 @@ final class RoomScene: SKScene {
                 dot.fillColor = SKColor(hex: "#E8693F")         // TH.alert: "something needs you"
                 dot.strokeColor = SKColor(hex: "#FFFBF0")
                 dot.lineWidth = max(r.width * 0.016, 2.5)
-                dot.position = CGPoint(x: r.maxX - r.width * 0.06, y: r.maxY - r.height * 0.08)
+                dot.position = CGPoint(x: r.minX + r.width * 0.06, y: r.maxY - r.height * 0.08)   // (top right: the noticeboard's chip)
                 dot.zPosition = 3
                 dot.run(.repeatForever(.sequence([.scale(to: 1.18, duration: 0.6), .scale(to: 1, duration: 0.6)])))
                 deckDecor.addChild(dot)
@@ -475,7 +476,10 @@ final class RoomScene: SKScene {
         let probe = ItemDefinition(id: "chore_prop", name: "", footprint: GridSize(cols: 1, rows: 1), layer: .floor,
                                    width: 0.6, assetName: "", price: 0)
         let grid = Treehouse.floorGrid(for: room)
-        let keepClear = [taskBoardRect, starsSignRect].compactMap { $0?.insetBy(dx: -40, dy: -40) }
+        // away from the boards, and from the scrapbook's things on the floor (its pile of papers)
+        let scrapbookThings = propNodes.filter { $0.name == "scrapbook" }.map { $0.node.calculateAccumulatedFrame() }
+        let keepClear = ([taskBoardRect, starsSignRect] + scrapbookThings.map { Optional($0) })
+            .compactMap { $0?.insetBy(dx: -40, dy: -40) }
         var free: [(GridPoint, CGPoint)] = []
         for r in 0..<grid.rows {
             for c in 0..<grid.cols {
@@ -873,12 +877,11 @@ final class RoomScene: SKScene {
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-        if tappedSpot != nil || tappedTarget != nil, let touch = touches.first {   // moved off: not a tap after all
-        if let t = propTouch, let touch = touches.first {
+        if let t = propTouch, let touch = touches.first {        // the scrapbook's things: moved off, not a tap
             let p = touch.location(in: self)
             if hypot(p.x - t.start.x, p.y - t.start.y) > 12 { propTouch = nil }
         }
-        if tappedSpot != nil, let touch = touches.first {        // moved off: not a tap on the spot after all
+        if tappedSpot != nil || tappedTarget != nil, let touch = touches.first {   // moved off: not a tap after all
             let p = touch.location(in: self)
             if hypot(p.x - tapStart.x, p.y - tapStart.y) > 12 { tappedSpot = nil; tappedTarget = nil }
         }
@@ -974,6 +977,9 @@ final class RoomScene: SKScene {
                 if let node = choreNodes[id] { hop(node) }
                 onChore?(id)
             }
+            propTouch = nil                                  // (the scrapbook's board shares the painted board)
+            return
+        }
         if let t = propTouch {
             propTouch = nil
             pan = nil
