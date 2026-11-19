@@ -314,7 +314,7 @@ struct CafeFlowersOverlay: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            CafeBasket(count: model.bag.count, bounce: model.basketBounce) { model.basketTapped() }
+            // (no basket: shelved for now, Shannon 19 Nov)
             if let r = fl.reveal { BouquetBoard(fl: fl, reveal: r) }
             if fl.giving != nil { FriendSheet(fl: fl) }
             if let target = fl.noteFor {
@@ -410,7 +410,7 @@ private struct BouquetBoard: View {
         .frame(width: 301, height: 392, alignment: .topLeading)
     }
 
-    /// The bouquet: flies from the table (720 ms), and into the basket on Keep (420 ms).
+    /// The bouquet: flies from the table (720 ms), and floats up and fades on Keep (420 ms; the basket is shelved).
     private func art(_ t: Double, _ now: Date) -> some View {
         let a = Self.art
         var v: [Double] = [0, 0, 1, 1]
@@ -420,9 +420,8 @@ private struct BouquetBoard: View {
             v = [k[0], k[1], k[2], 1]
         }
         if let kept = reveal.keeping {
-            let b = CafeBasket.centre
-            let p = Ease(0.5, 0, 0.8, 0.4)(phase(now.timeIntervalSince(kept), 0.42))
-            v = [(b.x - a.midX) * p, (b.y - a.midY) * p, 1 - 0.88 * p, 1 - 0.6 * p]
+            let p = Ease.easeIn(phase(now.timeIntervalSince(kept), 0.42))
+            v = [0, -30 * p, 1 + 0.04 * p, 1 - p]
         }
         let item = reveal.item
         return ZStack(alignment: .topLeading) {

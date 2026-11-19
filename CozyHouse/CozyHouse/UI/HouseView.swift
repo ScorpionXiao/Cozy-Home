@@ -47,6 +47,9 @@ struct HouseView: View {
     @State private var nookFrame: CGRect?                     // the room view's coordinates
     @State private var nookZoom: NookZoom?
     @State private var nookT: Double = 0                      // 0 = the room, 1 = the close-up
+    // Taking a café gift to a friend (Shannon, 19 Nov): Give takes you to their room, their nook glows, you tap it and
+    // drag the gift in.
+    @State private var nookDrop: NookDropState?
     @StateObject private var nookModel = GiftNookModel()
 
     /// Something picked in the Shop that you'd have to leave this room to try (by id).
@@ -116,10 +119,19 @@ struct HouseView: View {
                 .allowsHitTesting(!showStore)
                 .accessibilityHidden(nookZoom != nil)
 
+            // Loading the next place: over everything until it's drawn.
+            TravelOverlay()
+                .zIndex(30)
+
             // Your gift nook up close, over the room (it zooms in from the nook on the wall).
             if let zoom = nookZoom {
-                GiftNookView(model: nookModel, zoom: zoom, t: nookT, onBack: closeNook)
-                    .zIndex(7)
+                if let drop = nookDrop, let c = store.carrying {
+                    NookDropView(carried: c, drop: drop, zoom: zoom, t: nookT, onLand: landedInNook)
+                        .zIndex(7)
+                } else {
+                    GiftNookView(model: nookModel, zoom: zoom, t: nookT, onBack: closeNook)
+                        .zIndex(7)
+                }
             }
 
             // The first-steps guide for new players when nothing is spotlit: above the tabs on the tree, under the
@@ -280,7 +292,7 @@ struct HouseView: View {
             CafeView(character: store.myLook?.character, onClose: {
                 Sound.play("sfx_door_close")
                 store.inCafe = false
-            })
+            }, onDeliver: { item, friend in takeToFriend(item, to: friend) })
             .environmentObject(store)
             .ignoresSafeArea()
         }
@@ -373,7 +385,7 @@ struct HouseView: View {
             }
         }
         .onChange(of: store.currentRoomID) { _, id in
-            if nookZoom != nil { nookZoom = nil; nookT = 0; nookModel.leave() }
+            if nookZoom != nil { nookZoom = nil; nookT = 0; nookDrop = nil; nookModel.leave() }
             if id != nil, spaceTrial != nil { spaceTrial = nil }     // went into a room: the space wasn't bought
             // A piece being tried on stays selected when the Store took you into your room for it
             // (the scene has already worked out where its X and check go).
@@ -706,9 +718,13 @@ struct HouseView: View {
                         .animation(.easeOut(duration: 0.16), value: nookZoom == nil)
                 }
             } else if nookZoom == nil {
-                NookTapBubble(text: "\(store.house?.name(of: room.ownerID) ?? "Friend")'s gift nook")
-                    .position(x: f.midX, y: f.minY - 22)
-                    .accessibilityHidden(true)
+                if let c = store.carrying, c.to == room.ownerID {
+                    NookCarryHighlight(frame: f, text: "Tap to put your \(c.item.lowerName) in")
+                } else {
+                    NookTapBubble(text: "\(store.house?.name(of: room.ownerID) ?? "Friend")'s gift nook")
+                        .position(x: f.midX, y: f.minY - 22)
+                        .accessibilityHidden(true)
+                }
             }
             Color.clear
                 .frame(width: f.width, height: f.height)
@@ -720,11 +736,109 @@ struct HouseView: View {
                 .accessibilityAddTraits(.isButton)
                 .accessibilityAction { tappedNook() }
         }
+        if let c = store.carrying, nookZoom == nil, !decorating {
+            NookCarryChip(item: c.item, name: store.giftFriendName(c.to)) { goToFriendRoom(c.to) }
+                .position(x: 16 + 95, y: size.height - 74)
+        }
+    }
+
+    /// Give in the café (CafeView.onDeliver): you leave the café and you're in the friend's room with what you made;
+    /// their nook glows until you tap it. False: they have no room, so the café puts it in by itself.
+    private func takeToFriend(_ item: CafeGiftItem, to friend: String) -> Bool {
+        guard let room = store.rooms.first(where: { $0.kind == .bedroom && $0.ownerID == friend }) else { return false }
+        // The loading screen fades in over the café right away (the café draws it too). Once it covers everything the
+        // café goes with no animation (the same loading screen is underneath, so nothing moves), and only then is
+        // their room built, out of sight, so its work can't stutter a visible transition.
+        TravelModel.shared.travel = TreeLoading(title: "Off to \(store.giftFriendName(friend))'s deck", subtitle: "with your \(item.lowerName)",
+                                   item: item, start: Date())
+        let target = room.id
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64((TreeLoading.appear + 0.2) * 1_000_000_000))   // fully covered first
+            Sound.play("sfx_door_close")
+            // the café goes at once, not sliding down (the same loading screen is under it, so nothing seems to move)
+            UIView.setAnimationsEnabled(false)
+            var quiet = Transaction()
+            quiet.disablesAnimations = true
+            withTransaction(quiet) { store.inCafe = false }
+            try? await Task.sleep(nanoseconds: 120_000_000)
+            UIView.setAnimationsEnabled(true)
+            selectedID = nil
+            decorating = false
+            nookFrame = nil                           // so we know when their room has drawn its nook
+            store.carrying = CarriedGift(item: item, to: friend)
+            store.enterRoom(target)
+            let t0 = Date()
+            for _ in 0..<80 {                         // at most ~8 s
+                let ready = store.currentRoomID == target && nookFrame != nil && !store.inCafe
+                if ready && Date().timeIntervalSince(t0) >= TreeLoading.minimum { break }
+                try? await Task.sleep(nanoseconds: 100_000_000)
+            }
+            let travel = TravelModel.shared
+            guard var l = travel.travel else { return }
+            l.readyAt = Date()
+            travel.travel = l
+            try? await Task.sleep(nanoseconds: UInt64((TreeLoading.fill + TreeLoading.hold) * 1_000_000_000))
+            l.leavingAt = Date()
+            travel.travel = l
+            try? await Task.sleep(nanoseconds: UInt64(TreeLoading.fade * 1_000_000_000))
+            travel.travel = nil
+        }
+        return true
+    }
+
+    private func goToFriendRoom(_ friend: String) {
+        guard let room = store.rooms.first(where: { $0.kind == .bedroom && $0.ownerID == friend }) else { return }
+        Sound.play("ui_pop")
+        if store.currentRoomID != room.id { store.enterRoom(room.id) }
+    }
+
+    /// Their nook up close: the room moves in on it as for your own, the doors open, and you drag the gift in.
+    private func openDrop() {
+        guard nookZoom == nil, let f = nookFrame,
+              let zoom = NookZoom(room: f.offsetBy(dx: roomOrigin.x, dy: roomOrigin.y), screen: UIScreen.main.bounds.size)
+        else { return }
+        Haptics.light()
+        Sound.play("sfx_door_open")
+        selectedID = nil
+        nookDrop = NookDropState(start: Date().addingTimeInterval(0.55))
+        nookT = 0
+        nookZoom = zoom
+        DispatchQueue.main.async {
+            withAnimation(.timingCurve(0.45, 0, 0.25, 1, duration: 0.85)) { nookT = 1 }
+        }
+    }
+
+    /// It's in: sent now; the doors close, the view zooms back out to their room, and it shows through their glass.
+    private func landedInNook() {
+        guard let c = store.carrying, var drop = nookDrop, drop.landed == nil else { return }
+        Sound.play("deco_place")
+        Haptics.success()
+        drop.landed = Date()
+        nookDrop = drop
+        store.sendGift(c.item, to: c.to)
+        let name = store.giftFriendName(c.to)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.75) { Sound.play("sfx_door_close") }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.25) {
+            guard var zoom = nookZoom, nookDrop != nil else { return }
+            zoom.closing = true
+            nookZoom = zoom
+            withAnimation(.timingCurve(0.45, 0, 0.25, 1, duration: 0.72)) { nookT = 0 }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.75) {
+                nookZoom = nil
+                nookDrop = nil
+                store.carrying = nil
+                showToast("Your \(c.item.lowerName) is waiting in \(name)'s gift nook\u{00A0}♡")
+            }
+        }
     }
 
     /// Tapped the nook (not decorating): yours opens up close; a friend's says what it's for.
     private func tappedNook() {
         guard let room = store.currentRoom, !decorating, !showStore, nookZoom == nil else { return }
+        if let c = store.carrying, c.to == room.ownerID {
+            openDrop()
+            return
+        }
         if isMine(room) {
             openNook()
             return
@@ -1048,7 +1162,8 @@ struct HouseView: View {
                 },
             editable: store.canEdit(room) && decorating,
             selectedID: selectedID,
-            nookGifts: isMine(room) ? store.giftsWaiting.prefix(NookLayout.slots.count).map(\.item) : [])
+            nookGifts: isMine(room) ? store.giftsWaiting.prefix(NookLayout.slots.count).map(\.item)
+                : room.kind == .bedroom ? store.nookGifts(of: room.ownerID).prefix(NookLayout.slots.count).map(\.item) : [])
         return GeometryReader { geo in
             SpriteView(scene: holder.scene)
                 .onChange(of: snapshot, initial: true) { _, new in holder.scene.apply(new) }

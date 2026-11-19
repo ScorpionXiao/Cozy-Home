@@ -1,15 +1,19 @@
 import SwiftUI
 
-/// Over the hut and its HUD: the serving tray (the sim's #reveal, z 52), the basket (it stays bright, so the drink can
-/// drop into it) and the note modal (z 60).
+/// Over the hut and its HUD: the serving tray (the sim's #reveal, z 52), taking a sip of what you made, and the note
+/// modal (z 60). The basket that used to sit here is shelved for now (Shannon, 19 Nov).
 struct CafeHutOverlay: View {
     @ObservedObject var hut: CafeHutModel
     @ObservedObject var model: CafeModel
+    @EnvironmentObject var store: HouseStore
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             if let s = hut.serve { CafeServeTray(hut: hut, serve: s) }
-            CafeBasket(count: model.bag.count, bounce: model.basketBounce) { model.basketTapped() }
+            if let sip = hut.sipping {
+                NookSipMoment(start: sip.start, item: .drink(sip.drink),
+                              me: Characters.named(store.displayLook(of: store.uid).character)?.picture(.front))
+            }
             if hut.noteEditing, let s = hut.serve {
                 CafeNoteModal(note: s.note) { text in
                     hut.noteEditing = false
@@ -139,7 +143,7 @@ private struct CafeServeTray: View {
         .opacity(close)
     }
 
-    /// The drink lifts off the mat onto the tray; Keep drops it in the basket; Give lifts it away.
+    /// The drink lifts off the mat onto the tray; Take a sip and Give lift it away.
     private func drink(_ t: Double, _ lt: Double?) -> some View {
         let a = Self.art, f = serve.from
         let dx = f.midX - a.midX, dy = f.maxY - a.maxY, sc = max(0.3, f.height / a.height)
@@ -150,8 +154,9 @@ private struct CafeServeTray: View {
                 let p = Ease.easeIn(phase(lt, 0.38, delay: 0.12))
                 v = [0, -30 * p, 1 - 0.06 * p, 1 - p]
             } else {
-                let bx = CafeBasket.centre.x - a.midX, by = CafeBasket.centre.y - a.midY
-                v = Keys([(0, [0, 0, 1, 1]), (0.3, [-16, -36, 0.92, 1]), (1, [bx, by, 0.12, 0.5])]).at(Ease(0.45, 0, 0.6, 1)(phase(lt, 0.6)))
+                // Take a sip: it lifts a little and fades as the tray closes (the sip moment takes over)
+                let p = Ease.easeIn(phase(lt, 0.3))
+                v = [0, -20 * p, 1 + 0.04 * p, 1 - p]
             }
         }
         return CafeDrinkView(look: serve.drink.look, width: 150, height: 200)
@@ -187,19 +192,20 @@ private struct CafeServeTray: View {
 
     private var friends: [CafeFriend] { CafeFriend.all(store) }
 
-    // MARK: Keep and Give
+    // MARK: Take a sip and Give (Shannon, 19 Nov: no Keep while the basket is shelved)
 
     private var buttons: some View {
         HStack(spacing: 14) {
-            Button { hut.keep() } label: {
-                Text("Keep")
+            Button { hut.sip() } label: {
+                Text("Take a sip")
                     .font(CF.font(17)).foregroundStyle(CF.ink)
+                    .padding(.horizontal, 18)
                     .frame(minWidth: 116, minHeight: 46)
                     .background(Capsule().fill(CF.cream).cafeDrop(3, Color(red: 60 / 255, green: 38 / 255, blue: 20 / 255).opacity(0.35)))
                     .overlay(Capsule().strokeBorder(CF.line, lineWidth: 2.5))
             }
             .buttonStyle(PressStyle())
-            .accessibilityLabel("Keep")
+            .accessibilityLabel("Take a sip")
             GiveButton(off: serve.flipped && serve.who == nil, ready: serve.flipped && serve.who != nil) {
                 if serve.flipped && friends.isEmpty {
                     Sound.play("ui_warn")

@@ -223,7 +223,7 @@ final class GiftNookModel: ObservableObject {
         }
     }
 
-    /// A bouquet: you keep it (hearts, then it goes in your basket; there are no vases yet).
+    /// A bouquet: you keep it (hearts, then it floats up and away; the basket is shelved and there are no vases yet).
     func keep() {
         guard var o = opened, o.leaving == nil else { return }
         Haptics.success()
@@ -237,9 +237,7 @@ final class GiftNookModel: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + NookOpenedGift.keepLength) { [weak self] in
             guard let self, self.opened?.gift.id == o.gift.id else { return }
             self.opened = nil
-            self.basketBounce = Date()
-            Sound.play("deco_putaway")
-            self.say("Your \(thing) is in your basket. \(name) will see you kept it\u{00A0}♡")
+            self.say("You kept the \(thing). \(name) will see you kept it\u{00A0}♡")
         }
     }
 
@@ -311,7 +309,7 @@ struct GiftNookView: View {
                 ZStack(alignment: .topLeading) {
                     if let o = model.opened { NookOpenedGift(model: model, opened: o) }
                     if let sip = model.sip {
-                        NookSipMoment(sip: sip, item: sip.gift.item,
+                        NookSipMoment(start: sip.start, item: sip.gift.item,
                                       me: Characters.named(store.displayLook(of: store.uid).character)?.picture(.front))
                     }
                     CafeToast(text: model.toast)
@@ -429,9 +427,7 @@ struct GiftNookView: View {
                 .accessibilityLabel("Back to your room")
             CafeSign(title: "Gift nook", subtitle: "From your friends")
             CafeCoins(coins: store.wallet.coins)
-            CafeBasket(count: store.cafeBag.count, bounce: model.basketBounce) { model.basketTapped() }
-                .opacity(model.opened == nil || model.opened?.leaving == .save || model.opened?.leaving == .keep ? 1 : 0)
-                .animation(.easeOut(duration: 0.3), value: model.opened?.leaving)
+            // (no basket: shelved for now, Shannon 19 Nov)
         }
         .frame(width: 375, height: 812, alignment: .topLeading)
     }
@@ -531,13 +527,9 @@ struct NookOpenedGift: View {
             case .save:
                 v = Self.intoBasket(lt)
             case .keep:
-                if lt < 0.9 {
-                    let up = Ease.easeOut(phase(lt, 0.35))
-                    v = [0, -14 * up, 1 + 0.06 * up, 1]
-                } else {
-                    let b = Self.intoBasket(lt - 0.9)
-                    v = [b[0], b[1] - 14 * (1 - phase(lt - 0.9, 0.2)), b[2] * 1.06, b[3]]
-                }
+                // hearts, then it floats up and fades (the basket is shelved)
+                let up = Ease.easeOut(phase(lt, 0.35)), away = Ease.easeIn(phase(lt, 0.55, delay: 0.9))
+                v = [0, -14 * up - 40 * away, 1 + 0.06 * up, 1 - away]
             default: break
             }
         }
@@ -638,13 +630,12 @@ struct NookOpenedGift: View {
     }
 
     private func buttons(_ g: GiftRecord) -> some View {
+        // No "Save for later" while the basket is shelved (Shannon, 19 Nov): a gift you don't open yet just waits in
+        // the nook (the back arrow puts it back on its shelf).
         let main = g.item.kind == "flowers" ? "Keep it" : "Take a sip"
-        return VStack(spacing: 12) {
-            gbtn(main, main: true) { g.item.kind == "flowers" ? model.keep() : model.takeSip() }
-            gbtn("Save for later", main: false) { model.save() }
-        }
-        .frame(width: 251)
-        .position(x: 62 + 251 / 2, y: 590 + 54 + 6)
+        return gbtn(main, main: true) { g.item.kind == "flowers" ? model.keep() : model.takeSip() }
+            .frame(width: 251)
+            .position(x: 62 + 251 / 2, y: 590 + 27 + 6)
     }
 
     private func gbtn(_ title: String, main: Bool, action: @escaping () -> Void) -> some View {
@@ -668,7 +659,7 @@ struct NookOpenedGift: View {
 /// Everything else softens away to a warm close-up of you: you lift the drink, take three slow sips (little hearts
 /// float up), "Ahh ♡", and set it down.
 struct NookSipMoment: View {
-    let sip: GiftNookModel.Sip
+    let start: Date
     let item: CafeGiftItem
     let me: String?
 
@@ -676,7 +667,7 @@ struct NookSipMoment: View {
 
     var body: some View {
         TimelineView(.animation) { ctx in
-            content(ctx.date.timeIntervalSince(sip.start))
+            content(ctx.date.timeIntervalSince(start))
         }
         .frame(width: 375, height: 812, alignment: .topLeading)
     }

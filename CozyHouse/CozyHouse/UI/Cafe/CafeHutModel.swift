@@ -32,7 +32,7 @@ final class CafeHutModel: ObservableObject {
         var flipped = false             // the card shows who it's for
         var who: String? = nil
         var note = ""
-        var leaving: Date? = nil        // Keep or Give pressed
+        var leaving: Date? = nil        // Take a sip or Give pressed
         var giving = false
         var shakeAt: Date? = nil
         var notePulseAt: Date? = nil
@@ -51,6 +51,17 @@ final class CafeHutModel: ObservableObject {
     @Published var sparks: [Spark] = []
     @Published var serve: Serve?
     @Published var closing: Date?           // the serving tray fades away
+    /// Taking a sip of the drink you just made (the sip moment over the hut).
+    struct Sip: Equatable {
+        let drink: CafeDrink
+        let start: Date
+    }
+    @Published var sipping: Sip?
+    /// P3: when the ingredient (or touch) row starts landing on the counter, for its drop and the swipe hint.
+    @Published var rowsAt: Date?
+    /// P3: an ingredient's icon hopping from its saucer into the glass.
+    struct FlyIcon: Equatable { let k: String; let from: CGRect; let start: Date }
+    @Published var flyIcon: FlyIcon?
     @Published var noteEditing = false
     /// The HUD's coins stay as they were while the drink is served (they update when it closes).
     @Published var shownCoins: Int?
@@ -59,12 +70,22 @@ final class CafeHutModel: ObservableObject {
     weak var store: HouseStore?
     private var buttonIn = false
 
-    static let T = 0.68
+    /// Shannon, 19 Nov: the drinks hut as P3 (drinks and glasses on wooden stands with paper tags, a chalkboard by the
+    /// tree, the ingredients on saucers along the counter, the drink made on the mat in front). False: the sampler
+    /// tray, the glass shelf and the cream panels (CafeDrinksHut).
+    static let p3 = true
+
+    /// How long a step change takes: P3 clears the old things first, then the new ones land (CafeDrinksHutP3).
+    static var T: Double { p3 ? 0.95 : 0.68 }
     static let DY = 64.0
 
     static func oy(_ step: Step) -> Double { step == .pick ? DY : 0 }
 
     var coins: Int { store?.wallet.coins ?? 0 }
+    /// The chosen glass's price: paid again with every drink (no glass is ever "yours"; Shannon, 19 Nov).
+    var glassPrice: Int { type.cups.first { $0.key == counter.cup }?.price ?? 0 }
+    /// What serving the drink costs: its glass and what's in it.
+    var total: Int { glassPrice + DK.cost(counter.adds) }
     var type: DKType { DK.types[counter.type] ?? DK.types["tea"]! }
 
     /// Walking in: always pick·none (the drink in progress is dropped).
@@ -73,6 +94,7 @@ final class CafeHutModel: ObservableObject {
         just = nil; prev = nil; leaving = nil
         go = nil; flip = nil; pay = nil; press = nil; hop = nil; buttonPop = nil
         sparks = []; serve = nil; closing = nil; noteEditing = false; shownCoins = nil
+        rowsAt = nil; flyIcon = nil
         buttonIn = false
     }
 
@@ -103,8 +125,26 @@ final class CafeHutModel: ObservableObject {
     static func trayB(_ x: Double) -> Double { 368 + 12 * pow((x - 187.5) / 125, 2) }
     static func bx(_ i: Int) -> Double { max(100, min(275, slots[i])) }    // dkBX
     static let shelfXs: [Double] = [80, 152, 224, 296]
-    static let work = CGRect(x: 160, y: 250, width: 170, height: 186)
-    static let mainButton = CGRect(x: 84, y: 624, width: 207, height: 54)
+    static var work: CGRect { p3 ? P3.big : CGRect(x: 160, y: 250, width: 170, height: 186) }   // mix, touch, paying
+    static var mainButton: CGRect { p3 ? P3.mainButton : CGRect(x: 84, y: 624, width: 207, height: 54) }
+
+    /// P3's places (phone px): four stands on the counter, what stands on them, their tags, the mat in front.
+    enum P3 {
+        static let xs: [Double] = [57, 145, 232, 319]
+        static func stand(_ j: Int) -> CGRect { CGRect(x: xs[j] - 39, y: 556, width: 78, height: 49) }
+        static func item(_ j: Int) -> CGRect { CGRect(x: xs[j] - 42, y: 574 - 110, width: 84, height: 110) }
+        static func tag(_ j: Int) -> CGRect { CGRect(x: xs[j] - 27, y: 584, width: 60, height: 77) }
+        static let mat = CGRect(x: 187.5 - 49, y: 742 - 130, width: 98, height: 130)
+        /// The chosen glass on the mat (the glass step).
+        static let work = CGRect(x: 187.5 - 55, y: 622, width: 110, height: 120)
+        /// Mixing it (Shannon, 19 Nov: the glass is the main thing then): it rises off the mat and stands big on the
+        /// counter in the middle of the screen, in front of you; you step aside to watch.
+        static let big = CGRect(x: 172, y: 486 - 186, width: 152, height: 186)
+        static let mainButton = CGRect(x: 84, y: 746, width: 207, height: 48)
+        /// The ingredient (or touch) rows on the counter in front of the glass, with the swipe hint under them.
+        static let rows = CGRect(x: 0, y: 488, width: 375, height: 244)
+        static func workBox(_ step: Step) -> CGRect { step == .mix || step == .touch ? big : work }
+    }
 
     /// A sampler drink's box on the tray (pick step, oy 64).
     static func samplerBox(_ j: Int) -> CGRect {
@@ -119,11 +159,11 @@ final class CafeHutModel: ObservableObject {
         var out: [String: CGRect] = [:]
         switch c.step {
         case .pick:
-            for (j, x) in DK.order.enumerated() where j != c.i { out[x] = Self.samplerBox(j) }
-            if let i = c.i { out[DK.order[i]] = Self.matBox(i) }
+            for (j, x) in DK.order.enumerated() where j != c.i { out[x] = Self.p3 ? P3.item(j) : Self.samplerBox(j) }
+            if let i = c.i { out[DK.order[i]] = Self.p3 ? P3.mat : Self.matBox(i) }
         case .cup:
-            for (j, g) in type.cups.enumerated() where g.key != c.cup { out[g.key] = Self.shelfBox(j) }
-            if let cup = c.cup { out[cup] = Self.work }
+            for (j, g) in type.cups.enumerated() where g.key != c.cup { out[g.key] = Self.p3 ? P3.item(j) : Self.shelfBox(j) }
+            if let cup = c.cup { out[cup] = Self.p3 ? P3.work : Self.work }
         default:
             break
         }
@@ -159,6 +199,7 @@ final class CafeHutModel: ObservableObject {
         if step != .pick { buttonIn = false }
         counter = next
         go = Go(from: from, start: Date(), keepWork: hadWork && hasWork)
+        if step == .mix || step == .touch { rowsAt = Date().addingTimeInterval(CafeDrinksHutP3.land) }
         if step == .pick, next.i != nil, !buttonIn { buttonPop = Date(); buttonIn = true }
         block(Self.T + 0.08)
         settle(after: Self.T + 0.25) { [weak self] in
@@ -193,8 +234,9 @@ final class CafeHutModel: ObservableObject {
         flip(duration: 0.68) { $0.cup = g }
     }
 
-    /// dkToggle: in (it drops / pours in) or out (it floats out).
-    func toggle(_ k: String) {
+    /// dkToggle: in (it drops / pours in) or out (it floats out). `from`: P3, the icon's place on the counter (it hops
+    /// into the glass from there).
+    func toggle(_ k: String, from: CGRect? = nil) {
         guard counter.step == .mix, leaving == nil else { return }
         let c = counter
         prev = DK.hsla(DK.colour(CafeDrinkLook(dk: c.type, cup: c.cup ?? "", adds: c.adds)), fizz: c.type == "fizz", DK.alpha[c.type] ?? 0.86)
@@ -213,6 +255,11 @@ final class CafeHutModel: ObservableObject {
         Haptics.light()
         counter.adds.append(k)
         just = k
+        if let from {
+            let f = FlyIcon(k: k, from: from, start: Date())
+            flyIcon = f
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in if self?.flyIcon == f { self?.flyIcon = nil } }
+        }
     }
 
     func setTouch(_ t: String?) {
@@ -231,7 +278,7 @@ final class CafeHutModel: ObservableObject {
             Sound.play("ui_confirm")
             Haptics.medium()
             press = Date()
-            sparkAt(CGPoint(x: Self.bx(i), y: 438 - 128 + Self.DY))
+            sparkAt(Self.p3 ? CGPoint(x: P3.mat.midX, y: P3.mat.minY + 10) : CGPoint(x: Self.bx(i), y: 438 - 128 + Self.DY))
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.38) { [weak self] in
                 guard let self else { return }
                 self.press = nil
@@ -248,22 +295,19 @@ final class CafeHutModel: ObservableObject {
                 settle(after: 0.55)
                 return
             }
-            if g.price > 0, store?.ownsCafeGlass(cur) != true {
-                guard coins >= g.price else { say("That glass is \(g.price) coins, and you have \(coins)."); return }
-                guard store?.buyCafeGlass(cur, price: g.price) == true else { say("Your coins aren't ready yet. Try again in a moment."); return }
-                Sound.play("jg_buy")
-            } else {
-                Sound.play("ui_confirm")
-            }
+            // A glass is paid for with each drink, when it's served (Shannon, 19 Nov: buying it once doesn't make it
+            // yours), so nothing is bought here.
+            guard coins >= g.price else { say("That glass is \(g.price) coins, and you have \(coins)."); return }
+            Sound.play("ui_confirm")
             goTo(.mix)
         case .mix:
             guard DK.ready(c.type, c.adds) else {
                 say(c.adds.isEmpty ? "Tap an ingredient to add it to your \(type.noun)." : "\(type.n) needs \(type.need).")
                 return
             }
-            let total = DK.cost(c.adds)
+            let total = self.total
             guard coins >= total else {
-                say("That's \(total) coins, and you have \(coins). Take something out, or earn more with Activities.")
+                say("That's \(total) coins with the glass, and you have \(coins). Take something out, or earn more with Activities.")
                 return
             }
             Sound.play("ui_confirm")
@@ -271,7 +315,7 @@ final class CafeHutModel: ObservableObject {
             goTo(.touch)
         case .touch:
             guard pay == nil else { return }
-            let total = DK.cost(c.adds)
+            let total = self.total
             guard coins >= total else { say("That's \(total) coins, and you have \(coins)."); return }
             payCoins(total)
         }
@@ -329,18 +373,24 @@ final class CafeHutModel: ObservableObject {
 
     // MARK: The serving tray
 
-    /// Keep: the drink drops into the basket, which bounces.
-    func keep() {
+    /// Take a sip (Shannon, 19 Nov: the basket is shelved, so a drink you make is sipped or given): the tray closes
+    /// and you take a few slow sips of it (the gift nook's sip moment). It's drunk, so it leaves your bag.
+    func sip() {
         guard var s = serve, s.leaving == nil else { return }
-        Sound.play("deco_putaway")
+        Haptics.success()
+        Sound.play("ui_found")
         s.leaving = Date()
         serve = s
-        let name = s.drink.name
-        block(0.8)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.52) { [weak self] in
+        let drink = s.drink
+        cafe?.bag.removeAll { $0.id == drink.id }
+        block(0.6 + NookSipMoment.length)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) { [weak self] in
             self?.close {
-                self?.cafe?.basketBounce = Date()
-                self?.cafe?.say("\(name) is in your bag. Sip it or give it from there.")
+                guard let self else { return }
+                self.sipping = Sip(drink: drink, start: Date())
+                DispatchQueue.main.asyncAfter(deadline: .now() + NookSipMoment.length) { [weak self] in
+                    if self?.sipping?.drink.id == drink.id { self?.sipping = nil }
+                }
             }
         }
     }
@@ -385,9 +435,10 @@ final class CafeHutModel: ObservableObject {
         serve = s
         let drink = s.drink, note = s.note
         block(0.8)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.42) { [weak self] in
-            self?.close { self?.cafe?.give(drink: drink, to: who, note: note) }
-        }
+        // off at once: the loading screen (or, for a friend with no room, their nook) fades in while the drink lifts
+        // away; the hut resets underneath
+        cafe?.give(drink: drink, to: who, note: note)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.42) { [weak self] in self?.close {} }
     }
 
     /// The tray fades (220 ms) and the hut is drawn again at pick·none (the view jumps down, no pan).

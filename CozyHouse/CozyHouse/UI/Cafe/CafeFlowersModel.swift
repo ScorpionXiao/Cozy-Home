@@ -212,8 +212,7 @@ final class CafeFlowersModel: ObservableObject {
         let name = r.item.name
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.33) { [weak self] in
             self?.closeBoard {
-                self?.cafe?.basketBounce = Date()
-                self?.cafe?.say("\(name) is in your bag. At home, tap a vase to put it in.")
+                self?.cafe?.say("You kept \(name)\u{00A0}♡")        // (the basket is shelved for now)
             }
         }
     }
@@ -265,7 +264,8 @@ final class CafeFlowersModel: ObservableObject {
         guard let g = giving, sheetUp else { return }
         Sound.play("ui_found")
         Haptics.success()
-        closeSheet { [weak self] in self?.cafe?.give(.bouquet(g), to: friend, note: g.note) }
+        cafe?.give(.bouquet(g), to: friend, note: g.note)       // their gift nook fades in over the sheet (CafeDelivery)
+        closeSheet()
     }
 
     // MARK: Leaving

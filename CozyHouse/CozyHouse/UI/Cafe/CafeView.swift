@@ -145,15 +145,52 @@ final class CafeModel: ObservableObject {
         }
     }
 
-    /// Give something you made to a friend: it leaves your bag and waits in their gift nook until they open it
-    /// (HouseStore.sendGift; Shannon, 17 Nov).
+    /// Taking a gift to a friend (Shannon, 19 Nov): after you pick them and tap Give, you're at their gift nook and drag
+    /// it in yourself (CafeDelivery). It's sent when it lands.
+    struct Delivery: Equatable {
+        let item: CafeGiftItem
+        let to: String
+        let start: Date
+        var landed: Date? = nil
+        var leaving: Date? = nil
+    }
+    @Published var delivery: Delivery?
+
+    /// The game takes it from here (Shannon, 19 Nov): you leave the café and you're in the friend's room, with their
+    /// gift nook lit up (HouseView). False: they have no room (the pretend friends of debug builds), so it's put in
+    /// right here instead (CafeDelivery).
+    var takeToFriend: ((CafeGiftItem, String) -> Bool)?
+
+    /// Give something you made to a friend: off to their gift nook, where you put it in.
     func give(_ item: CafeGiftItem, to friend: String, note: String) {
         var it = item
         it.note = note
-        store?.sendGift(it, to: friend)
-        bag.removeAll { $0.id == item.id }
-        let name = store?.giftFriendName(friend) ?? "your friend"
-        say("Your \(item.lowerName) is on its way to \(name)\u{00A0}♡")
+        if takeToFriend?(it, friend) == true { return }
+        Sound.play("sfx_door_open")
+        delivery = Delivery(item: it, to: friend, start: Date())
+    }
+
+    /// It's in their nook: it leaves your bag and waits there until they open it (HouseStore.sendGift; 17 Nov). The
+    /// doors close, then you're back in the café.
+    func delivered() {
+        guard var d = delivery, d.landed == nil else { return }
+        Sound.play("deco_place")
+        Haptics.success()
+        d.landed = Date()
+        delivery = d
+        store?.sendGift(d.item, to: d.to)
+        bag.removeAll { $0.id == d.item.id }
+        let name = store?.giftFriendName(d.to) ?? "your friend"
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.75) { Sound.play("sfx_door_close") }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.7) { [weak self] in
+            guard let self, var d = self.delivery else { return }
+            d.leaving = Date()
+            self.delivery = d
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+                self?.delivery = nil
+                self?.say("Your \(d.item.lowerName) is waiting in \(name)'s gift nook\u{00A0}♡")
+            }
+        }
     }
 
     func give(drink: CafeDrink, to friend: String, note: String) { give(.drink(drink), to: friend, note: note) }
@@ -262,14 +299,27 @@ struct CafeView: View {
     /// Your character from the app (Characters.swift), nil: the sim's own.
     var character: String?
     var onClose: () -> Void
+    /// Give: take it to the friend's room (HouseView). Returns false if they have no room.
+    var onDeliver: ((CafeGiftItem, String) -> Bool)? = nil
 
     var body: some View {
+        ZStack {
+            board
+            TravelOverlay()
+        }
+    }
+
+    private var board: some View {
         CafeBoard {
             ZStack(alignment: .topLeading) {
                 screenView
                 hud
                 if model.screen == .drinks { CafeHutOverlay(hut: model.hut, model: model) }
                 if model.screen == .flowers { CafeFlowersOverlay(fl: model.flowers, model: model) }
+                if let d = model.delivery {
+                    CafeDelivery(item: d.item, to: d.to, start: d.start, landed: d.landed, leaving: d.leaving) { model.delivered() }
+                        .transition(.identity)
+                }
                 CafeToast(text: model.toast)
             }
             .allowsHitTesting(!model.busy)
@@ -277,6 +327,11 @@ struct CafeView: View {
         .onAppear {
             model.store = store
             model.hut.store = store
+            model.takeToFriend = onDeliver
+            // get the loading screen's pictures ready now, so it shows at once after Give (Shannon, 19 Nov)
+            TreeLoadingBackdrop.prepare()
+            let look = store.displayLook(of: store.uid)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { _ = AvatarArt.image(look, look.preset != nil ? .right : .front) }
         }
         // What friends did with your gifts, while you're here.
         .onChange(of: store.giftNewsNow?.id) { _, _ in
@@ -295,7 +350,13 @@ struct CafeView: View {
                     .transition(.asymmetric(insertion: .scale(scale: 2.3, anchor: unit).combined(with: .opacity),
                                             removal: .scale(scale: 2.8, anchor: unit).combined(with: .opacity)))
             case .drinks:
-                CafeDrinksHut(hut: model.hut, character: character)
+                Group {
+                    if CafeHutModel.p3 {
+                        CafeDrinksHutP3(hut: model.hut, character: character)       // Shannon, 19 Nov
+                    } else {
+                        CafeDrinksHut(hut: model.hut, character: character)
+                    }
+                }
                     .transition(.asymmetric(insertion: .scale(scale: 0.45, anchor: unit).combined(with: .opacity),
                                             removal: .scale(scale: 0.42, anchor: unit).combined(with: .opacity)))
             case .flowers:

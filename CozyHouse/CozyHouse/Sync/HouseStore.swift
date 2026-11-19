@@ -43,6 +43,9 @@ final class HouseStore: ObservableObject {
     @Published var editingCharacter = false
     /// The café is open (kept here, not in HouseView, so it stays open if the game screen is rebuilt).
     @Published var inCafe = false
+    /// A café gift you're taking to a friend's room (Shannon, 19 Nov): kept here, not in HouseView, so it survives the
+    /// game screen being rebuilt (the app coming back to the front reloads the treehouse).
+    @Published var carrying: CarriedGift?
     /// The first-steps guide in the open treehouse: 0 furnish your room, 1 visit the Store,
     /// 2 invite a friend, 3 all done (card still showing); nil = no guide (finished, or an older treehouse).
     @Published private(set) var coachStep: Int?
@@ -1057,6 +1060,8 @@ final class HouseStore: ObservableObject {
     @Published private(set) var giftNewsNow: GiftNews?
 
     private var giftsForMe: [GiftRecord] = []
+    /// Every gift anyone in the treehouse gave, to anyone (to show a friend's nook when you bring them something).
+    private var allGifts: [GiftRecord] = []
     private var myOpened: [String: GiftOpening] = [:]
     /// What each player did with the gifts they got: player -> gift id -> opening.
     private var openings: [String: [String: GiftOpening]] = [:]
@@ -1070,6 +1075,7 @@ final class HouseStore: ObservableObject {
         giftsGiven = []
         giftNewsNow = nil
         giftsForMe = []
+        allGifts = []
         myOpened = [:]
         openings = [:]
         newsQueue = []
@@ -1080,10 +1086,11 @@ final class HouseStore: ObservableObject {
     /// Every player's doc arrived (or changed): gifts for me, gifts I gave and what became of them, my basket.
     private func applyPlayers(_ docs: [(String, [String: Any])], house code: String) {
         guard house?.id == code || house == nil else { return }
-        var forMe: [GiftRecord] = [], given: [GiftRecord] = [], opened: [String: [String: GiftOpening]] = [:]
+        var forMe: [GiftRecord] = [], given: [GiftRecord] = [], opened: [String: [String: GiftOpening]] = [:], all: [GiftRecord] = []
         for (player, data) in docs {
             for (id, value) in data["gifts"] as? [String: Any] ?? [:] {
                 guard let g = GiftRecord.parse(id: id, from: player, value) else { continue }
+                all.append(g)
                 if player == uid { given.append(g) } else if g.to == uid { forMe.append(g) }
             }
             opened[player] = (data["opened"] as? [String: Any] ?? [:]).compactMapValues { GiftOpening.parse($0) }
@@ -1093,6 +1100,7 @@ final class HouseStore: ObservableObject {
             }
         }
         giftsForMe = forMe
+        allGifts = all
         openings = opened
         // What I opened on this phone counts at once, even before it's back from the server.
         myOpened.merge(opened[uid] ?? [:]) { _, server in server }
@@ -1114,6 +1122,11 @@ final class HouseStore: ObservableObject {
         case "debug-jo": return "Jo"
         default: return player == uid ? myName : (house?.name(of: player) ?? "A friend")
         }
+    }
+
+    /// Everything waiting, unopened, in a friend's nook (from anyone), oldest first.
+    func nookGifts(of friend: String) -> [GiftRecord] {
+        allGifts.filter { $0.to == friend && openings[friend]?[$0.id] == nil }.sorted { $0.at < $1.at }
     }
 
     /// My gifts still waiting, unopened, in a friend's nook.

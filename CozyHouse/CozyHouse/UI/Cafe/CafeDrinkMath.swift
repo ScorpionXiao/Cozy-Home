@@ -93,7 +93,9 @@ enum DK {
         "boba": DKType(key: "boba", n: "Bubble tea", need: "tea, taro or matcha", noun: "bubble tea", straw: true,
                        cups: [DKCup(key: "boba_tall", name: "Tall glass", price: 0), DKCup(key: "boba_round", name: "Round glass on a gold foot", price: 3),
                               DKCup(key: "boba_bulb", name: "Lightbulb glass", price: 4), DKCup(key: "boba_lace", name: "Lace and bow glass", price: 6)],
-                       shop: ["blacktea", "greentea", "taro", "matcha", "brownsugar", "milk", "oatmilk", "pearls", "popstraw", "popmango",
+                       // no brown sugar for now (Shannon, 19 Nov): its swirly tiger stripes look wrong and there's no time to
+                       // redo the effect. Its data, and the Tiger Milk Tea recipe, stay for when it comes back.
+                       shop: ["blacktea", "greentea", "taro", "matcha", "milk", "oatmilk", "pearls", "popstraw", "popmango",
                               "lychee", "rainbow", "mochi", "pudding", "mango", "strawberry", "ice"],
                        demo: CafeDrinkLook(dk: "boba", cup: "boba_tall", adds: ["blacktea", "milk", "pearls"], touch: "butter")),
     ]

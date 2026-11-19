@@ -196,7 +196,7 @@ struct CafeDrinksHut: View {
                                                                 hop: ghost ? nil : hut.hop, hopIndex: hopIndex) { hut.pickGlass(cup.key) })))
                     hopIndex += 1
                 }
-                let owned = cup.price == 0 || store.ownsCafeGlass(cup.key)
+                let owned = false        // a glass is paid for with every drink (Shannon, 19 Nov)
                 out.append(HutItem(id: g + "tag-" + cup.key, box: CGRect(x: x - 36, y: 584, width: 72, height: 26), z: 11, rise: true, anchor: .top,
                                    view: AnyView(GlassTag(price: cup.price, owned: owned, on: c.cup == cup.key) { hut.pickGlass(cup.key) })))
             }
@@ -215,7 +215,7 @@ struct CafeDrinksHut: View {
     }
 
     private func glassLabel(_ cup: DKCup) -> String {
-        cup.price == 0 ? "\(cup.name), free" : store.ownsCafeGlass(cup.key) ? "\(cup.name), yours" : "\(cup.name), \(cup.price) coins"
+        cup.price == 0 ? "\(cup.name), free" : "\(cup.name), \(cup.price) coins"
     }
 
     private func chip(_ title: String, to step: CafeHutModel.Step, _ g: String) -> HutItem {
@@ -245,7 +245,7 @@ struct CafeDrinksHut: View {
     // MARK: The big button
 
     private func mainButton(_ c: CafeHutModel.Counter, now: Date, goT: Double?) -> some View {
-        let total = DK.cost(c.adds)
+        let total = hut.total
         var title = "", on = true, serve = false
         switch c.step {
         case .pick: title = c.i == nil ? "" : "Make this!"
