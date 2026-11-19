@@ -768,7 +768,13 @@ struct HouseView: View {
         for _ in 0..<40 where nookFrame == nil { try? await Task.sleep(nanoseconds: 250_000_000) }
         try? await Task.sleep(nanoseconds: 3_000_000_000)
         openNook()
-        try? await Task.sleep(nanoseconds: 4_500_000_000)
+        try? await Task.sleep(nanoseconds: 2_500_000_000)
+        if let first = store.giftsWaiting.first {               // open the first gift from its shelf, then put it back
+            nookModel.open(first, slot: NookLayout.slots[0])
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            nookModel.putBack()
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+        }
         closeNook()
     }
     #endif

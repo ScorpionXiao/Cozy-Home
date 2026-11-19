@@ -97,16 +97,24 @@ What's in it:
     - The back arrow on its deck returns to the tree. Activities chores still use the native café room.
   - **Real gifts and the gift nook (17 Nov, evening; Shannon):**
     - A drink or bouquet given in the café waits in the friend's **gift nook**, a piece that hangs on their room's back
-      wall (`gift_nook`, defined in `ItemCatalog`, not the catalog JSON; drawn from `cf_room_nook_closed`). Every
+      wall (`gift_nook`, defined in `ItemCatalog`, not the catalog JSON; drawn from `cf_nook_glass_closed`). Every
       bedroom has one: new rooms start with it, and an owner's room gets one when they open it. It moves in Decorate
       but can't be put away, and it's never in the Shop or the Decorate tray.
-    - Tapping your own nook zooms into its close-up (`UI/Cafe/CafeGiftNook.swift`, the sim's numbers): the blind rolls
-      up, gifts stand in two trays with the giver's face (and a note), tap one to open it. Drinks: Take a sip; bouquets:
-      Keep it; both: Save for later (into your café basket). A friend's nook just says what it's for.
+    - **Glass doors (18 Nov, Shannon):** the nook is a cabinet with two glass doors (art by ChatGPT, pieces
+      `cf_nook_glass_*`). In your own room your waiting gifts already show through the glass (`NookRoomArt` dresses the
+      SpriteKit piece: the empty cabinet, the gifts drawn as pictures, the closed doors on top; `RoomSnapshot.nookGifts`),
+      so nothing pops out of nowhere in the close-up. It always has room for at least 4 gifts: two on each shelf
+      (more than 4: "+N waiting" under it).
+    - Tapping your own nook zooms into its close-up (`UI/Cafe/CafeGiftNook.swift`): the doors swing open as the zoom
+      settles (`NookDoors`), gifts stand on the two shelves with the giver's face (and a note), tap one to open it.
+      Drinks: Take a sip; bouquets: Keep it; both: Save for later (into your café basket). The back arrow closes the
+      doors, then zooms out. A friend's nook just says what it's for (its shelves look empty to you).
     - A red count on your nook and on your deck's plaque while gifts wait; the giver gets a toast once per gift
       ("Bo had a sip of your bubble tea ♡").
     - Everyone in a treehouse needs this build: older builds write the whole `players` doc and would wipe its gifts.
-    - Debug builds: launch with `-giftNookFakeGifts` for three pretend gifts in your nook (new ones each launch).
+    - Debug builds: launch with `-giftNookFakeGifts` for four pretend gifts in your nook (new ones each launch), and
+      `-giftNookDemo` to skip the title, go to your room, open the nook, open a gift and close it all on its own (for
+      recording it in the simulator).
   - **Spaces are smaller and sit on their branch (17 Nov, afternoon; Shannon):**
     - On bare trees a bought space is drawn at `Treehouse.spaceScale` (0.72) of the plain deck's width.
     - Its bottom middle sits at the spot's `b` (top of the branch, in tree pixels).
