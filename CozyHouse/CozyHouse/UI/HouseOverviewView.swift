@@ -117,8 +117,18 @@ struct HouseOverviewView: View {
     /// here (and the reading nook), cut out of the full tree picture. See Treehouse.grownAreas.
     @ViewBuilder
     private var treePicture: some View {
-        if Treehouse.catalog.home != nil, let home = NodeFactory.image(named: tree.img) {
-            Image(uiImage: home).resizable()            // the forest clearing (empty player decks)
+        if Treehouse.catalog.home != nil, NodeFactory.image(named: tree.img) != nil {
+            // The house's chosen background (Shannon, 19 Nov): the same tree with different scenery; a new choice
+            // cross-fades over the old one.
+            let name = Treehouse.homeTreePicture(for: store.house?.treeBg)
+            ZStack {
+                if let home = NodeFactory.image(named: name) ?? NodeFactory.image(named: tree.img) {
+                    Image(uiImage: home).resizable()
+                        .id(name)
+                        .transition(.opacity)
+                }
+            }
+            .animation(.easeInOut(duration: 0.35), value: name)
         } else if let decks = NodeFactory.image(named: Treehouse.decksTreePicture) {
             Image(uiImage: decks).resizable()           // bare decks at the players' spots
         } else if let image = NodeFactory.image(named: tree.img) {

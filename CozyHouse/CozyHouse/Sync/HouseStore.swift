@@ -391,6 +391,14 @@ final class HouseStore: ObservableObject {
         housesRef.document(house.id).updateData(["name": String(trimmed.prefix(30))], completion: report)
     }
 
+    /// The tree's background, shared by the whole house: any member may change it (House settings).
+    func setTreeBackground(_ id: String) {
+        guard let house, house.members.contains(uid), Treehouse.treeBackgrounds.contains(where: { $0.id == id }),
+              id != house.treeBg else { return }
+        self.house?.treeBg = id                 // show it straight away; the listener confirms it
+        housesRef.document(house.id).updateData(["treeBg": id], completion: report)
+    }
+
     /// Give a player decorating rights in a room, or take them away.
     /// Bedrooms: the bedroom's owner decides (stored as `editors`).
     /// Shared rooms: the house owner decides (stored as `blocked`, since everyone can edit by default).
@@ -1410,7 +1418,8 @@ final class HouseStore: ObservableObject {
               ownerID: d["ownerID"] as? String ?? "",
               members: d["members"] as? [String] ?? [],
               memberNames: d["memberNames"] as? [String: String] ?? [:],
-              maxPlayers: d["maxPlayers"] as? Int ?? GameConfig.defaultMaxPlayers)
+              maxPlayers: d["maxPlayers"] as? Int ?? GameConfig.defaultMaxPlayers,
+              treeBg: Treehouse.treeBackground(d["treeBg"] as? String).id)
     }
 
     nonisolated private static func parseRoom(id: String, _ d: [String: Any]) -> Room? {

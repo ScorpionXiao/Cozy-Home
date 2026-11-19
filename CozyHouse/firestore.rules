@@ -106,6 +106,12 @@ service cloud.firestore {
           && (request.resource.data.members == resource.data.members
               || request.resource.data.members.toSet()
                    == resource.data.members.toSet().difference([request.auth.uid].toSet())))
+        ||
+        // Member: change the tree's background (shared by the whole house).
+        (request.auth.uid in resource.data.members
+          && changedKeys().hasOnly(['treeBg'])
+          && request.resource.data.treeBg is string
+          && request.resource.data.treeBg.size() <= 20)
       );
 
       allow delete: if signedIn() && resource.data.ownerID == request.auth.uid;

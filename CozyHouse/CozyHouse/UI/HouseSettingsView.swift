@@ -37,6 +37,7 @@ struct HouseSettingsView: View {
                         playersCard(house)
                         decorateCard(house)
                         meCard
+                        backgroundCard(house)
                         if store.isOwner { ownerCard } else { leaveCard }
                     }
                     .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 40)
@@ -297,6 +298,62 @@ struct HouseSettingsView: View {
         .tint(leaf)
         .frame(height: 46)
         .onChange(of: isOn.wrappedValue) { _, on in changed(on) }
+    }
+
+    /// The tree's background, one for the whole house (Shannon, 19 Nov): any member picks it; everyone sees it.
+    private func backgroundCard(_ house: House) -> some View {
+        cardBox("Background", note: "Everyone in \(house.name) sees the same background.") {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(Treehouse.treeBackgrounds) { bg in
+                        backgroundChoice(bg, on: bg.id == house.treeBg)
+                    }
+                }
+                .padding(.vertical, 3).padding(.horizontal, 2)
+            }
+        }
+    }
+
+    private func backgroundChoice(_ bg: Treehouse.TreeBackground, on: Bool) -> some View {
+        Button {
+            guard !on else { return }
+            Haptics.light()
+            Sound.play("ui_pop")
+            store.setTreeBackground(bg.id)
+        } label: {
+            VStack(spacing: 5) {
+                ZStack(alignment: .topTrailing) {
+                    Group {
+                        if let thumb = UIImage(named: bg.thumb) {
+                            Image(uiImage: thumb).resizable().scaledToFill()
+                        } else {
+                            Color(hex: "#CFE8C0")
+                        }
+                    }
+                    .frame(width: 64, height: 92)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(on ? accent : wood.opacity(0.55),
+                                                                            lineWidth: on ? 3 : 1.5))
+                    if on {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 10, weight: .black))
+                            .foregroundStyle(.white)
+                            .frame(width: 20, height: 20)
+                            .background(Circle().fill(accent))
+                            .overlay(Circle().strokeBorder(.white, lineWidth: 1.5))
+                            .offset(x: 5, y: -5)
+                    }
+                }
+                Text(bg.label)
+                    .font(.system(size: 11.5, weight: on ? .heavy : .bold, design: .rounded))
+                    .foregroundStyle(on ? ink : soft)
+                    .lineLimit(2).multilineTextAlignment(.center)
+                    .frame(width: 70, height: 30, alignment: .top)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(bg.label) background")
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private var ownerCard: some View {

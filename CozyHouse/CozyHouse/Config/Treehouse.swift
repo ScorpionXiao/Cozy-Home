@@ -1,5 +1,6 @@
 import Foundation
 import CoreGraphics
+import UIKit
 
 /// Shannon's treehouse v3 design, loaded from `treehouse_catalog.json` (a copy of
 /// TreehouseV3/catalog.json). Every number of the design lives in that file: the room pictures and
@@ -433,6 +434,35 @@ enum Treehouse {
     static let decksTreePicture = "c2bg_tree_decks"
     /// The tree the home screen shows (the forest clearing if the catalog has it).
     static var homeTree: TreeCatalog.Tree { catalog.home ?? catalog.tree }
+
+    /// Backgrounds a treehouse can switch to (Shannon, 19 Nov: one per house, any member changes it in House
+    /// settings). Every picture is the home tree's picture with only the scenery behind it changed (same tree pixels,
+    /// 1024 x 2685), so all the catalog's spots stay where they are. Each has a small `<img>_thumb` for the picker.
+    struct TreeBackground: Identifiable, Equatable {
+        let id: String          // stored on the house document as `treeBg`
+        let img: String         // asset name of the full tree picture
+        let label: String
+        var thumb: String { img + "_thumb" }
+    }
+    static let treeBackgrounds: [TreeBackground] = [
+        TreeBackground(id: "sky", img: "c2bg_tree_orig_bare", label: "Blue sky"),
+        TreeBackground(id: "meadow", img: "c2bg_tree_bg_meadow", label: "Golden meadow"),
+        TreeBackground(id: "blossom", img: "c2bg_tree_bg_blossom", label: "Blossom hills"),
+        TreeBackground(id: "dusk", img: "c2bg_tree_bg_dusk", label: "Cozy dusk"),
+        TreeBackground(id: "forest", img: "c2bg_tree_bg_forest", label: "Forest"),
+        TreeBackground(id: "bright", img: "c2bg_tree_bg_bright", label: "Bright sky"),
+    ]
+    static let defaultTreeBackground = "sky"
+    static func treeBackground(_ id: String?) -> TreeBackground {
+        treeBackgrounds.first { $0.id == id } ?? treeBackgrounds.first { $0.id == defaultTreeBackground }!
+    }
+    /// The picture the home screen draws for a house's background choice; the catalog's own picture when the
+    /// choice is the default or its picture is missing.
+    static func homeTreePicture(for id: String?) -> String {
+        let bg = treeBackground(id)
+        guard bg.id != defaultTreeBackground, UIImage(named: bg.img) != nil else { return homeTree.img }
+        return bg.img
+    }
     static let emptyTreePicture = "c2bg_tree_empty"
 
     /// Where each of those rooms is painted, by tree spot: [left, top, right, bottom] in the tree

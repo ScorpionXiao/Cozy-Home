@@ -27,6 +27,7 @@ struct House: Equatable {
     var members: [String]               // player ids, in join order
     var memberNames: [String: String]   // player id -> nickname
     var maxPlayers: Int
+    var treeBg: String = Treehouse.defaultTreeBackground   // the home tree's background (Treehouse.treeBackgrounds)
 
     func name(of uid: String) -> String { memberNames[uid] ?? "Player" }
     var ownerName: String { name(of: ownerID) }
