@@ -50,6 +50,9 @@ struct HouseView: View {
     @State private var spaceTrialSpot: CGRect?                // the space being tried on the tree (global points)
     @State private var leaveToTry: LeaveToTry?                // a Shop pick in a room you can't decorate: asked first
     @State private var showCafe = false                       // the café sim, full-screen (CafeSimView)
+    @StateObject private var scrap = ScrapbookStore()          // the scrapbook's drawings (Scrapbook/)
+    @State private var scrapSession: ScrapbookSession?        // the scrapbook page on screen, with what it shows
+    @State private var scrapReady = false                      // the page has started (until then: a way out)
 
     /// Something picked in the Shop that you'd have to leave this room to try (by id).
     private enum LeaveToTry: Equatable { case piece(String), space(String) }
@@ -359,6 +362,29 @@ struct HouseView: View {
     /// The café, the sheets (settings, invite, task board, stars board, Activities...).
     private func withSheets<Content: View>(_ content: Content) -> some View {
         content
+        .background(Color(hex: "#F5EFE3").ignoresSafeArea())
+        .onChange(of: musicTrack, initial: true) { _, track in Sound.music(track) }
+        .fullScreenCover(item: $scrapSession) { session in
+            ZStack(alignment: .topLeading) {
+                ScrapbookView(payload: session.payload, onMessage: { type, body in scrapMessage(type, body) })
+                    .ignoresSafeArea()
+                if !scrapReady {
+                    // A way out if the page doesn't start (it has its own back buttons once it has).
+                    Button { scrapSession = nil } label: {
+                        Image(systemName: "xmark").font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(TH.brown)
+                            .frame(width: 38, height: 38)
+                            .background(Circle().fill(TH.card))
+                    }
+                    .padding(.leading, 18).padding(.top, 8)
+                    .accessibilityLabel("Close the scrapbook")
+                }
+            }
+            .presentationBackground(session.screen.overRoom ? Color.clear : Color(hex: "#C98A55"))
+        }
+        .onChange(of: store.house?.id, initial: true) { _, code in
+            scrap.open(house: code, uid: store.uid, store: store)
+        }
         .fullScreenCover(isPresented: $showCafe) {
             CafeSimView(myName: store.myName, myCharacter: store.myLook?.character, onClose: {
                 Sound.play("sfx_door_close")
@@ -458,6 +484,7 @@ struct HouseView: View {
                 play(chore)
             }
             holder.scene.onChoresPlaced = { ids in placedChores = ids }
+            holder.scene.onProp = { prop in scrapProp(prop) }
             // Terraces: an empty spot's + opens the Shop's group sets; the one you pick goes in that spot.
             holder.scene.onEmptySpot = { spot in
                 tryOnSpot = spot
@@ -469,6 +496,90 @@ struct HouseView: View {
                 Sound.play("ui_sheet_up")
                 showStore = true
             }
+    }
+
+    // MARK: - The scrapbook (Scrapbook/)
+
+    private func openScrapbook(_ screen: ScrapbookScreen) {
+        scrapReady = false
+        Sound.play("ui_sheet_up")
+        scrapSession = ScrapbookSession(screen: screen, payload: ScrapbookView.payload(for: screen, store: store, scrap: scrap))
+    }
+
+    /// Tapped in a room: the pile of papers or the noticeboard on the big deck, a gift nook, a hung drawing.
+    private func scrapProp(_ prop: String) {
+        guard let room = store.currentRoom, !decorating else { return }
+        Haptics.light()
+        switch prop {
+        case "scrapbook":
+            openScrapbook(.craft)
+        case "board":
+            scrap.markBoardSeen()
+            openScrapbook(.board)
+        case "nook":
+            openScrapbook(.nook(owner: room.ownerID))
+        default:
+            guard prop.hasPrefix("hung:") else { return }
+            if room.ownerID == store.uid {
+                openScrapbook(.things(selected: String(prop.dropFirst(5))))
+            } else {
+                store.status = "\(store.house?.name(of: room.ownerID) ?? "They") saved this drawing and hung it up."
+            }
+        }
+    }
+
+    /// What the player did in the scrapbook page.
+    private func scrapMessage(_ type: String, _ body: [String: Any]) {
+        let id = body["id"] as? String ?? ""
+        switch type {
+        case "ready":
+            scrapReady = true
+        case "close":
+            Sound.play("sfx_door_close")
+            scrapSession = nil
+        case "pin":
+            if let image = ScrapbookView.imageData(body["image"]) { scrap.pin(image) }
+            scrapSession = nil
+            Haptics.success()
+            Sound.play("deco_place")
+            store.status = "Pinned to the noticeboard for 72 hours!"
+        case "thingPin":
+            scrap.pinKeepsake(id)
+            scrapSession = nil
+            Haptics.success()
+            store.status = "Pinned to the noticeboard again, for 72 hours!"
+        case "give":
+            // Like a drink from the café: you take it to their room yourself, and leave it in their gift nook.
+            guard let image = ScrapbookView.imageData(body["image"]), let to = body["to"] as? String else { return }
+            scrap.startCarry(image, to: to, keepsakeID: body["keepsake"] as? String)
+            scrapSession = nil
+            decorating = false
+            showStore = false
+            store.enterRoom(GameConfig.bedroomID(for: to))
+            let name = store.house?.name(of: to) ?? "Your friend"
+            store.status = "At \(name)'s room. Tap their gift nook to leave your drawing."
+        case "deliver":
+            let to = scrap.deliver(note: body["note"] as? String ?? "")
+            scrapSession = nil
+            Haptics.success()
+            Sound.play("deco_place")
+            if let to { store.status = "\(store.house?.name(of: to) ?? "They") will find it when they come home ♡" }
+        case "opened":
+            scrap.markOpened(id)
+        case "keep":
+            scrap.keep(id, hang: false)
+        case "hang":
+            scrap.keep(id, hang: true)
+            scrapSession = nil
+            Haptics.success()
+            store.status = "Saved to your things and hung up in your room."
+        case "saveCopy":
+            scrap.saveCopy(id)
+        case "thingHang":
+            scrap.setHung(id, body["hung"] as? Bool ?? false)
+        default:
+            break
+        }
     }
 
     // MARK: - First steps (the guide, with a spotlight on what to tap)
@@ -904,6 +1015,7 @@ struct HouseView: View {
     /// The tree's tune at home, each room's own tune inside. The Shop keeps whatever is playing (Shannon, 16 Nov);
     /// its own tune (`Sound.Track.store`) is saved for the café or the kitchen later.
     private var musicTrack: Sound.Track {
+        if showCafe { return .cafe }                  // the café sim has the café's tune
         guard let room = store.currentRoom else { return .tree }
         return Sound.track(for: room)
     }
@@ -1154,6 +1266,7 @@ struct HouseView: View {
             chores: decorating || showStore || playing != nil || store.tryOn != nil ? []
                 : store.readyChores(in: room.id).map { .init(id: $0.id, game: $0.game.id) },
             pointedChore: pointedChore)
+            extras: scrap.extras(for: room))
         return GeometryReader { geo in
             SpriteView(scene: holder.scene)
                 .onChange(of: snapshot, initial: true) { _, new in holder.scene.apply(new) }
