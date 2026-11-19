@@ -107,9 +107,10 @@ final class CafeModel: ObservableObject {
     }
 
     /// Where you stand to use each spot, and the zoom pivot of each hut (sim: `SPOT`, `HUTPT`).
-    static let spot: [String: CGPoint] = ["drinks": CGPoint(x: 316, y: 338), "flowers": CGPoint(x: 196, y: 585),
-                                          "picnic": CGPoint(x: 300, y: 590), "hammock": CGPoint(x: 132, y: 352)]
-    static let hutPoint: [CafeScreen: CGPoint] = [.drinks: CGPoint(x: 290, y: 236), .flowers: CGPoint(x: 83, y: 534)]
+    /// The two cottages layout (Shannon, 18 Nov: "two cottages", ChatGPT's layout D): the greenhouse on the left, the
+    /// drinks cottage on the right, a stepping-stone path between them. You stand in front of a door or counter.
+    static let spot: [String: CGPoint] = ["drinks": CGPoint(x: 292, y: 462), "flowers": CGPoint(x: 172, y: 446)]
+    static let hutPoint: [CafeScreen: CGPoint] = [.drinks: CGPoint(x: 300, y: 330), .flowers: CGPoint(x: 90, y: 330)]
 
     private var walkToken = 0
     private var toastToken = 0
@@ -166,8 +167,14 @@ final class CafeModel: ObservableObject {
     func floorTap(_ p: CGPoint) {
         guard !busy, p.y >= 120, p.y <= 722 else { return }
         var x = min(max(p.x, 22), 353)
-        let y = min(max(p.y, 334), 712)
-        if x < 172, y > 404, y < 662 { x = 182 }          // the greenhouse
+        var y = min(max(p.y, 360), 712)
+        // In front of the cottages; only the stepping-stone path goes further back, up to the tree.
+        if y < 448, !(x > 152 && x < 238) { y = 448 }
+        if y < 448 { x = min(max(x, 168), 222) }
+        // Keep your feet in front of the bench, the little table and the planter (they're painted on the deck).
+        if x < 102, y > 478, y < 602 { x = 108 }
+        if x > 258, x < 354, y > 482, y < 628 { y = 634 }
+        if x > 326, y > 552, y < 702 { x = 320 }
         walk(to: CGPoint(x: x, y: y))
     }
 
@@ -325,16 +332,10 @@ struct CafeDeckScreen: View {
                 .contentShape(Rectangle())
                 .frame(width: 375, height: 812)
                 .onTapGesture(coordinateSpace: .local) { p in model.floorTap(p) }
-            hotspot(206, 146, 169, 180) { goIn("drinks", .drinks) }
-            hotspot(0, 412, 166, 244) { goIn("flowers", .flowers) }
-            hotspot(58, 226, 140, 106) {
-                model.walk(to: CafeModel.spot["hammock"]!) {
-                    model.bubble("zzz…")
-                    model.say("A quiet spot to rest. Lying in the hammock would come with the sitting update.")
-                }
-            }
-            sign("sign_drinks", x: 300, bottom: 158) { goIn("drinks", .drinks) }
-            sign("sign_flowers", x: 92, bottom: 478) { goIn("flowers", .flowers) }
+            hotspot(205, 182, 170, 262, label: "Drinks") { goIn("drinks", .drinks) }
+            hotspot(0, 186, 166, 294, label: "Flowers") { goIn("flowers", .flowers) }
+            sign("sign_drinks", x: 300, bottom: 190) { goIn("drinks", .drinks) }
+            sign("sign_flowers", x: 84, bottom: 196) { goIn("flowers", .flowers) }
             me
         }
         .frame(width: 375, height: 812, alignment: .topLeading)
@@ -344,10 +345,14 @@ struct CafeDeckScreen: View {
         model.walk(to: CafeModel.spot[spot]!) { model.enter(hut) }
     }
 
-    private func hotspot(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, action: @escaping () -> Void) -> some View {
+    private func hotspot(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, label: String,
+                         action: @escaping () -> Void) -> some View {
         Color.white.opacity(0.001)
             .contentShape(RoundedRectangle(cornerRadius: 22))
             .onTapGesture(perform: action)
+            .accessibilityElement()
+            .accessibilityLabel(label)
+            .accessibilityAddTraits(.isButton)
             .placed(x, y, w, h)
             .zIndex(6)
     }
@@ -390,7 +395,7 @@ struct CafeDeckScreen: View {
         .frame(width: max(w, 160), height: h + 60, alignment: .bottom)
         .position(x: model.pos.x, y: model.pos.y - (h + 60) / 2)
         .allowsHitTesting(false)
-        .zIndex(model.pos.y > 506 ? 8 : 5)
+        .zIndex(8)
     }
 }
 
