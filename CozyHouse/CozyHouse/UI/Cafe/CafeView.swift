@@ -109,8 +109,18 @@ final class CafeModel: ObservableObject {
     /// Where you stand to use each spot, and the zoom pivot of each hut (sim: `SPOT`, `HUTPT`).
     /// The two cottages layout (Shannon, 18 Nov: "two cottages", ChatGPT's layout D): the greenhouse on the left, the
     /// drinks cottage on the right, a stepping-stone path between them. You stand in front of a door or counter.
-    static let spot: [String: CGPoint] = ["drinks": CGPoint(x: 292, y: 462), "flowers": CGPoint(x: 172, y: 446)]
-    static let hutPoint: [CafeScreen: CGPoint] = [.drinks: CGPoint(x: 300, y: 330), .flowers: CGPoint(x: 90, y: 330)]
+    /// The deck redrawn in the game's own style (Shannon, 19 Nov): the greenhouse on the left, the drinks booth on the
+    /// right, a stepping-stone path between them, and the Shop's furniture in front. You stand in front of a booth.
+    static let spot: [String: CGPoint] = ["drinks": CGPoint(x: 288, y: 378), "flowers": CGPoint(x: 146, y: 376)]
+    static let hutPoint: [CafeScreen: CGPoint] = [.drinks: CGPoint(x: 288, y: 255), .flowers: CGPoint(x: 85, y: 260)]
+
+    /// The furniture painted on the deck (bench, gingham pot, side table and fern, the two lantern posts, the café
+    /// table): you stop in front of it, or beside it near the bottom, never on it.
+    static let furniture: [CGRect] = [
+        CGRect(x: 0, y: 421, width: 139, height: 113), CGRect(x: 125, y: 424, width: 59, height: 69),
+        CGRect(x: 222, y: 437, width: 144, height: 103), CGRect(x: 344, y: 384, width: 31, height: 134),
+        CGRect(x: 44, y: 587, width: 68, height: 137), CGRect(x: 231, y: 618, width: 144, height: 103),
+    ]
 
     private var walkToken = 0
     private var toastToken = 0
@@ -167,14 +177,14 @@ final class CafeModel: ObservableObject {
     func floorTap(_ p: CGPoint) {
         guard !busy, p.y >= 120, p.y <= 722 else { return }
         var x = min(max(p.x, 22), 353)
-        var y = min(max(p.y, 360), 712)
-        // In front of the cottages; only the stepping-stone path goes further back, up to the tree.
-        if y < 448, !(x > 152 && x < 238) { y = 448 }
-        if y < 448 { x = min(max(x, 168), 222) }
-        // Keep your feet in front of the bench, the little table and the planter (they're painted on the deck).
-        if x < 102, y > 478, y < 602 { x = 108 }
-        if x > 258, x < 354, y > 482, y < 628 { y = 634 }
-        if x > 326, y > 552, y < 702 { x = 320 }
+        var y = min(max(p.y, 318), 712)
+        // In front of the booths; only the stepping-stone path goes further back, toward the tree.
+        if y < 372, !(x > 148 && x < 214) { y = 372 }
+        for _ in 0..<2 {
+            for b in Self.furniture where b.contains(CGPoint(x: x, y: y)) {
+                if b.maxY + 4 <= 712 { y = b.maxY + 4 } else { x = b.midX > 187 ? b.minX - 30 : b.maxX + 30 }
+            }
+        }
         walk(to: CGPoint(x: x, y: y))
     }
 
@@ -332,10 +342,10 @@ struct CafeDeckScreen: View {
                 .contentShape(Rectangle())
                 .frame(width: 375, height: 812)
                 .onTapGesture(coordinateSpace: .local) { p in model.floorTap(p) }
-            hotspot(205, 182, 170, 262, label: "Drinks") { goIn("drinks", .drinks) }
-            hotspot(0, 186, 166, 294, label: "Flowers") { goIn("flowers", .flowers) }
-            sign("sign_drinks", x: 300, bottom: 190) { goIn("drinks", .drinks) }
-            sign("sign_flowers", x: 84, bottom: 196) { goIn("flowers", .flowers) }
+            hotspot(205, 148, 168, 222, label: "Drinks") { goIn("drinks", .drinks) }
+            hotspot(0, 150, 168, 215, label: "Flowers") { goIn("flowers", .flowers) }
+            sign("sign_drinks", x: 290, bottom: 166) { goIn("drinks", .drinks) }
+            sign("sign_flowers", x: 84, bottom: 172) { goIn("flowers", .flowers) }
             me
         }
         .frame(width: 375, height: 812, alignment: .topLeading)
