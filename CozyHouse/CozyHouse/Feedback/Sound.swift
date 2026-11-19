@@ -24,13 +24,31 @@ final class Sound {
     static var effectsOn: Bool { UserDefaults.standard.object(forKey: effectsKey) as? Bool ?? true }
 
     /// Sounds with a few slightly different takes, so repeating them doesn't get tiring.
-    private static let takes: [String: Int] = ["deco_place": 3, "deco_tick": 3, "deco_lift": 2, "ui_pop": 2, "ui_dice": 3]
+    private static let takes: [String: Int] = [
+        "deco_place": 3, "deco_tick": 3, "deco_lift": 2, "ui_pop": 2, "ui_dice": 3,
+        // the mini-games and the café, where some sounds come again and again (a stroke of the mop, a footstep)
+        "mg_mop": 3, "mg_scrub": 3, "mg_cloth": 3, "mg_bubble": 3, "mg_leaf_basket": 3, "mg_leaf_floor": 2,
+        "mg_leaf_rustle": 3, "mg_pillow": 3, "mg_fold": 2, "mg_book_in": 2, "mg_peek": 3, "mg_poof": 2, "mg_twinkle": 3,
+        "cf_step": 4, "cf_coin": 3, "cf_pencil": 3, "cf_plop": 3, "cf_plop_light": 2, "cf_rustle": 3, "cf_stem": 3,
+        "cf_bite": 2, "cf_float": 2, "cf_twinkle": 3]
     private static let musicLevel: Float = 0.5
 
-    /// Shorthand for `Sound.shared.play(_:)`.
-    static func play(_ id: String) {
+    /// Shorthand for `Sound.shared.play(_:volume:)`.
+    static func play(_ id: String, volume: Float = 1) {
         guard !off else { return }
-        shared.play(id)
+        shared.play(id, volume: volume)
+    }
+
+    /// Shorthand for `Sound.shared.loop(_:volume:)`.
+    static func loop(_ id: String, volume: Float) {
+        guard !off else { return }
+        shared.loop(id, volume: volume)
+    }
+
+    /// Stops every loop (a game or the café closed).
+    static func stopLoops() {
+        guard !off else { return }
+        shared.stopLoops()
     }
 
     /// Debug builds only: launch with `-noSound` and the audio engine is never started. (16 Nov: the Mac's simulator
@@ -77,10 +95,14 @@ final class Sound {
     private(set) var track: Track?
     private var fadeTask: Task<Void, Never>?
     private var duckTask: Task<Void, Never>?
+    private var loopPlayers: [String: AVAudioPlayerNode] = [:]
+    private var loopBuffers: [String: AVAudioPCMBuffer] = [:]
+    private var loopFades: [String: Task<Void, Never>] = [:]
 
     private init() {
         try? AVAudioSession.sharedInstance().setCategory(.ambient)
-        for _ in 0..<8 {
+        // 12, not 8: the mini-games play quick runs of small sounds (mop strokes, bubbles) over everything else
+        for _ in 0..<12 {
             let player = AVAudioPlayerNode()
             engine.attach(player)
             engine.connect(player, to: engine.mainMixerNode, format: format)
@@ -105,7 +127,8 @@ final class Sound {
 
     // MARK: - Effects
 
-    func play(_ id: String) {
+    /// `volume` (0…1): quieter for small repeated sounds, like a mop stroke that follows how fast you move.
+    func play(_ id: String, volume: Float = 1) {
         guard Self.effectsOn else { return }
         var name = id
         if let n = Self.takes[id], n > 1 { name += "#\(Int.random(in: 0..<n))" }
@@ -113,9 +136,65 @@ final class Sound {
         let player = effectPlayers[nextEffect]
         nextEffect = (nextEffect + 1) % effectPlayers.count
         player.stop()
+        player.volume = volume
         player.scheduleBuffer(buffer, at: nil, options: [], completionHandler: nil)
         player.play()
         if id.hasPrefix("jg_") { duck() }
+    }
+
+    // MARK: - Loops
+
+    /// A sound that keeps going (water pouring from the watering can) at `volume`, until it's set to 0.
+    func loop(_ id: String, volume: Float) {
+        guard volume > 0 else { stopLoop(id); return }
+        guard Self.effectsOn, start() else { return }
+        let player: AVAudioPlayerNode
+        if let playing = loopPlayers[id], playing.isPlaying {
+            player = playing
+        } else {
+            guard let buffer = loopBuffer(id) else { return }
+            let node = loopPlayers[id] ?? AVAudioPlayerNode()
+            if loopPlayers[id] == nil {
+                engine.attach(node)
+                engine.connect(node, to: engine.mainMixerNode, format: buffer.format)
+                loopPlayers[id] = node
+            }
+            node.volume = 0
+            node.scheduleBuffer(buffer, at: nil, options: .loops, completionHandler: nil)
+            node.play()
+            player = node
+        }
+        ramp(id, player, to: min(volume, 1), steps: 4)
+    }
+
+    func stopLoop(_ id: String) {
+        guard let player = loopPlayers[id], player.isPlaying else { return }
+        ramp(id, player, to: 0, steps: 6) { player.stop() }
+    }
+
+    func stopLoops() {
+        for id in loopPlayers.keys { stopLoop(id) }
+    }
+
+    /// Moves a loop's volume in a few small steps (20 ms each), so it never clicks.
+    private func ramp(_ id: String, _ player: AVAudioPlayerNode, to target: Float, steps: Int, then: (() -> Void)? = nil) {
+        loopFades[id]?.cancel()
+        let from = player.volume
+        loopFades[id] = Task { @MainActor in
+            for k in 1...steps {
+                try? await Task.sleep(nanoseconds: 20_000_000)
+                if Task.isCancelled { return }
+                player.volume = from + (target - from) * Float(k) / Float(steps)
+            }
+            then?()
+        }
+    }
+
+    private func loopBuffer(_ id: String) -> AVAudioPCMBuffer? {
+        if let cached = loopBuffers[id] { return cached }
+        let buffer = loadFile(id, converting: true) ?? Synth.loop(id).flatMap(makeBuffer)
+        loopBuffers[id] = buffer
+        return buffer
     }
 
     private func effect(_ name: String) -> AVAudioPCMBuffer? {

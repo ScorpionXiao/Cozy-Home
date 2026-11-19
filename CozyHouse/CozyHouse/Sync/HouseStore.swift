@@ -28,6 +28,24 @@ final class HouseStore: ObservableObject {
     @Published private(set) var wallet = Wallet(coins: Treehouse.catalog.startCoins)
     /// False until the wallet has arrived from Firebase (no buying before that).
     @Published private(set) var walletLoaded = false
+
+    // Tasks, XP and badges (HouseStore+Progression.swift; Rumik's doc, 18 Nov).
+    /// My XP, counts, badges and this week's numbers in the open treehouse (players/{uid}, beside the coins).
+    @Published var progress = PlayerProgress()
+    /// Every member's progress, mine included (for this week's stars and friends' badges).
+    @Published var everyone: [String: PlayerProgress] = [:]
+    /// My three tasks today (kept on the phone, like the chores).
+    @Published var dayTasks: DayTasks?
+    /// The treehouse's task today (cozyHouses/{code}/daily/{day}).
+    @Published var community: CommunityDay?
+    /// A level just reached: the level-up card shows it until it's closed.
+    @Published var levelUp: Int?
+    /// The Shop marks pieces from levels above this as "New" (raised when the Shop closes).
+    @Published var shopSeenLevel = 1
+    /// The day whose treehouse-task share I've collected (kept on the phone).
+    @Published var communityCollectedDay = ""
+    var communityListener: ListenerRegistration?
+    var communityDayKey = ""
     /// nil = looking at the house overview; otherwise the room you're inside.
     @Published var currentRoomID: String?
 
@@ -52,7 +70,7 @@ final class HouseStore: ObservableObject {
     /// Goes up with every purchase (the guide's Store step watches it).
     @Published private(set) var purchases = 0
 
-    private lazy var db = Firestore.firestore()
+    lazy var db = Firestore.firestore()
     private var houseListeners: [ListenerRegistration] = []
     private var itemListeners: [String: ListenerRegistration] = [:]
     private var myHousesListener: ListenerRegistration?
@@ -351,6 +369,10 @@ final class HouseStore: ObservableObject {
             }
             refs += try await presenceRef(code).getDocuments().documents.map(\.reference)
             refs += try await playersRef(code).getDocuments().documents.map(\.reference)
+            refs += try await dailyRef(code).getDocuments().documents.map(\.reference)
+            // the scrapbook's drawings and saved copies (Scrapbook/ScrapbookStore.swift)
+            refs += try await housesRef.document(code).collection("drawings").getDocuments().documents.map(\.reference)
+            refs += try await housesRef.document(code).collection("keepsakes").getDocuments().documents.map(\.reference)
             // Batches hold at most 500 writes.
             for start in stride(from: 0, to: refs.count, by: 450) {
                 let batch = db.batch()
@@ -430,6 +452,7 @@ final class HouseStore: ObservableObject {
         if id == nil { decoratingNow = false }
         ensureGiftNook()
         writePresence()
+        noteRoomEntered()
     }
 
     /// Call when Decorate opens or closes. The others see you stand still and think while you decorate.
@@ -529,11 +552,13 @@ final class HouseStore: ObservableObject {
     @discardableResult
     func buy(_ def: ItemDefinition) -> Bool {
         guard house != nil, walletLoaded, wallet.coins >= def.price else { return false }
+        guard isUnlocked(def) else { status = lockedMessage(def); return false }
         var next = wallet
         next.coins -= def.price
         next.bag[def.id] = wallet.count(def.id) + 1
         saveWallet(next)
         purchases += 1
+        noteBought()
         status = "Bought the \(def.name.lowercased()). It's waiting in Decorate"
         return true
     }
@@ -630,8 +655,8 @@ final class HouseStore: ObservableObject {
         guard let house else { return }
         choreDone[chore.id] = Date()
         UserDefaults.standard.set(choreDone.mapValues(\.timeIntervalSince1970), forKey: choresKey(house.id))
-        reward(coins: chore.reward)
-        status = "\(chore.doneStatus) · +\(chore.reward) coins"
+        // Coins and XP in one save, then the tasks, the treehouse's task and badges (HouseStore+Progression.swift).
+        finishChore(chore)            // also sets the message: "The deck is sparkling · +55 coins · +11 XP"
     }
 
     // MARK: - Trying a piece before buying it (Shannon, 14 Nov)
@@ -701,6 +726,7 @@ final class HouseStore: ObservableObject {
     func buyTryOn() -> Bool {
         guard let t = tryOn, let house, let room = rooms.first(where: { $0.id == t.roomID }), canEdit(room) else { return false }
         let def = t.definition
+        guard isUnlocked(def) else { status = lockedMessage(def); return false }
         guard walletLoaded, wallet.coins >= def.price else {
             status = "You need \(def.price - wallet.coins) more coins for the \(def.name.lowercased())"
             return false
@@ -720,6 +746,7 @@ final class HouseStore: ObservableObject {
         ], completion: report)
         tryOn = nil
         purchases += 1
+        noteBought()
         status = "Bought the \(def.name.lowercased())!"
         return true
     }
@@ -771,16 +798,25 @@ final class HouseStore: ObservableObject {
         }
     }
 
-    /// Only I write my wallet (and it's shown right away). Only its own fields: the same document also holds my
-    /// gifts, what I opened and my café basket (see Model/Gifts.swift), which must survive.
-    private func saveWallet(_ next: Wallet) {
-        guard let house, !uid.isEmpty else { return }
+    /// Only I write my wallet (and it's shown right away). Only its own fields are written (saveMine's mergeFields):
+    /// the same document also holds my gifts, what I opened, my café basket (see Model/Gifts.swift) and my XP, which
+    /// must survive.
+    func saveWallet(_ next: Wallet) {
         wallet = next
-        playersRef(house.id).document(uid).setData([
-            "coins": next.coins,
-            "bag": next.bag.filter { $0.value > 0 },
+        saveMine()
+    }
+
+    /// My players/{uid} document: coins and storage, and (once it has arrived) my XP, counts, badges and week. Each
+    /// field is written whole, and fields left out stay as they are.
+    func saveMine() {
+        guard let house, !uid.isEmpty else { return }
+        var fields: [String: Any] = [
+            "coins": wallet.coins,
+            "bag": wallet.bag.filter { $0.value > 0 },
             "updatedAt": FieldValue.serverTimestamp(),
-        ], mergeFields: ["coins", "bag", "updatedAt"], completion: report)
+        ]
+        if walletLoaded { fields.merge(progress.fields) { _, new in new } }
+        playersRef(house.id).document(uid).setData(fields, mergeFields: Array(fields.keys), completion: report)
     }
 
     // MARK: - Live listeners
@@ -794,6 +830,7 @@ final class HouseStore: ObservableObject {
         loadingHouse = true
         coachStep = UserDefaults.standard.object(forKey: coachKey(code)) as? Int
         loadChores(code)
+        loadDayState(code)
         let houseDoc = housesRef.document(code)
 
         houseListeners.append(houseDoc.addSnapshotListener { [weak self] snap, error in
@@ -826,6 +863,7 @@ final class HouseStore: ObservableObject {
                 }
                 self.house = house
                 self.loadingHouse = false
+                self.houseChanged()
                 // The heartbeat's first write happens before the house has loaded (and is skipped), so
                 // write now: without it, friends saw a stand-in character for up to a minute.
                 if firstLoad { self.writePresence() }
@@ -845,6 +883,7 @@ final class HouseStore: ObservableObject {
                 if let error { self.handle(error); return }
                 self.allRooms = rooms
                 self.listenToItems(of: rooms, house: code)
+                self.refreshDay()                       // today's tasks need the rooms (café, nook)
                 if fromServer { self.roomsFromServer = true }
                 self.ensureSharedRooms(in: code)
                 self.reclaimPlazaPieces()
@@ -864,6 +903,7 @@ final class HouseStore: ObservableObject {
                 guard let self else { return }
                 if let error { self.handle(error); return }
                 self.presence = Dictionary(uniqueKeysWithValues: list.map { ($0.id, $0) })
+                self.presenceChanged()
             }
         })
 
@@ -880,7 +920,9 @@ final class HouseStore: ObservableObject {
                     let bag = (data["bag"] as? [String: Any] ?? [:]).compactMapValues { ($0 as? NSNumber)?.intValue }
                     let next = Wallet(coins: (data["coins"] as? NSNumber)?.intValue ?? Treehouse.catalog.startCoins, bag: bag)
                     if next != self.wallet || !self.walletLoaded { self.wallet = next }
+                    self.progress = PlayerProgress(data)
                     self.walletLoaded = true
+                    self.progressArrived()
                     self.refundRetired()
                     self.reclaimPlazaPieces()
                     self.topUpForDemo()
@@ -891,6 +933,18 @@ final class HouseStore: ObservableObject {
                 self.applyPlayers(docs, house: code)
             }
         })
+
+        // Everyone's XP, badges and week (for this week's stars), and the treehouse's task today.
+        houseListeners.append(playersRef(code).addSnapshotListener { [weak self] snap, error in
+            let list = snap?.documents.map { ($0.documentID, PlayerProgress($0.data())) } ?? []
+            Task { @MainActor in
+                guard let self else { return }
+                if let error { self.handle(error); return }
+                self.everyone = Dictionary(list, uniquingKeysWith: { a, _ in a })
+                self.everyoneArrived()
+            }
+        })
+        refreshDay()
 
         currentRoomID = nil
         startHeartbeat()
@@ -948,6 +1002,14 @@ final class HouseStore: ObservableObject {
         loadingHouse = false
         coachStep = nil
         choreDone = [:]
+        communityListener?.remove()
+        communityListener = nil
+        communityDayKey = ""
+        community = nil
+        dayTasks = nil
+        progress = PlayerProgress()
+        everyone = [:]
+        levelUp = nil
         allRooms = []
         itemsByRoom = [:]
         presence = [:]
@@ -965,12 +1027,13 @@ final class HouseStore: ObservableObject {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: UInt64(GameConfig.presenceHeartbeat * 1_000_000_000))
                 await self?.writePresence()
+                await self?.refreshDay()
             }
         }
     }
 
     /// Call when the app comes back to the foreground.
-    func refreshPresence() { if house != nil { writePresence() } }
+    func refreshPresence() { if house != nil { writePresence(); refreshDay() } }
 
     private func writePresence() {
         guard let house, !uid.isEmpty else { return }
@@ -1289,11 +1352,13 @@ final class HouseStore: ObservableObject {
 
     // MARK: - Firestore paths & parsing
 
-    private var housesRef: CollectionReference { db.collection(GameConfig.housesCollection) }
+    var housesRef: CollectionReference { db.collection(GameConfig.housesCollection) }
     private func roomsRef(_ house: String) -> CollectionReference { housesRef.document(house).collection("rooms") }
     private func itemsRef(_ house: String, _ room: String) -> CollectionReference { roomsRef(house).document(room).collection("items") }
     private func presenceRef(_ house: String) -> CollectionReference { housesRef.document(house).collection("presence") }
-    private func playersRef(_ house: String) -> CollectionReference { housesRef.document(house).collection("players") }
+    func playersRef(_ house: String) -> CollectionReference { housesRef.document(house).collection("players") }
+    /// The treehouse's task, one document a day ("2026-11-18").
+    func dailyRef(_ house: String) -> CollectionReference { housesRef.document(house).collection("daily") }
 
     /// Fields every treehouse room document has.
     private func roomFields(kind: RoomKind, name: String, owner: String, view: String, order: Double) -> [String: Any] {
@@ -1482,12 +1547,12 @@ final class HouseStore: ObservableObject {
     }
 
     /// Completion handler for fire-and-forget writes.
-    private nonisolated func report(_ error: Error?) {
+    nonisolated func report(_ error: Error?) {
         guard let error else { return }
         Task { @MainActor in self.handle(error) }
     }
 
-    private func handle(_ error: Error) {
+    func handle(_ error: Error) {
         Haptics.error()
         Sound.play("ui_error")
         let ns = error as NSError

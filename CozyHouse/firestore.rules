@@ -173,6 +173,44 @@ service cloud.firestore {
         allow write: if isCozyMember(houseId) && playerId == request.auth.uid;
         allow delete: if isCozyOwner(houseId);
       }
+
+      // ---- Scrapbook (Mia, 18 Nov; see Scrapbook/ScrapbookStore.swift) ----
+      // A drawing pinned to the noticeboard (place "board") or left in someone's gift nook (place "nook", to = whose).
+      // It fades after 72 hours: then anyone in the house may delete it. Before that: the one who made it, the one it
+      // was given to (saving it takes it out of their nook), or the house owner.
+      match /drawings/{drawingId} {
+        allow read: if isCozyMember(houseId);
+        allow create: if isCozyMember(houseId)
+          && request.resource.data.by == request.auth.uid
+          && request.resource.data.place in ['board', 'nook']
+          && request.resource.data.image is bytes
+          && request.resource.data.image.size() < 900000
+          && request.resource.data.at == request.time
+          && (request.resource.data.place == 'board'
+              || request.resource.data.to in cozyHouse(houseId).members);
+        // Opening it (the one it was given to), or saving a copy from the board (anyone adds themselves).
+        allow update: if isCozyMember(houseId)
+          && changedKeys().hasOnly(['opened', 'savedBy'])
+          && (!('opened' in changedKeys()) || resource.data.to == request.auth.uid);
+        allow delete: if isCozyMember(houseId) && (
+          resource.data.by == request.auth.uid
+          || resource.data.to == request.auth.uid
+          || isCozyOwner(houseId)
+          || request.time > resource.data.at + duration.value(72, 'h'));
+      }
+
+      // Saved drawings: your own copies, which never fade. Everyone in the house can see them (hung ones show in
+      // your room); only you change them.
+      match /keepsakes/{keepsakeId} {
+        allow read: if isCozyMember(houseId);
+        allow create: if isCozyMember(houseId)
+          && request.resource.data.owner == request.auth.uid
+          && request.resource.data.image is bytes
+          && request.resource.data.image.size() < 900000;
+        allow update: if isCozyMember(houseId) && resource.data.owner == request.auth.uid
+          && request.resource.data.owner == request.auth.uid;
+        allow delete: if isCozyOwner(houseId) || (isCozyMember(houseId) && resource.data.owner == request.auth.uid);
+      }
     }
 
     // =====================================================================

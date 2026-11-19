@@ -23,6 +23,26 @@ What's in it:
 - **Bottom tabs** from the demo: Store · Tree · Activities. Activities is empty for now, so there's no way to earn coins yet.
 - **Portrait only**, to match the design.
 
+**The scrapbook (Mia, 18 Nov; `CozyHouse/Scrapbook/`):**
+- **On the big deck** a pile of papers and crayons lies on the floor. Tap it: a piece of paper on the deck floor with
+  crayons scattered around. Pick a crayon and draw with your finger, drag your housemates' heads off the sticker sheet
+  (each one is that person's own character, `AvatarArt.face`), then **Done**.
+- **Give it**: pick a housemate and you're taken to their room carrying it, like a drink or a bouquet in Shannon's café
+  sim. Their **gift nook** on the trunk glows: tap it, drag the drawing onto the glowing spot, tap it to add a note,
+  and the back arrow closes the blind on it. They see a red count on their nook.
+- **Pin it** to the **noticeboard** painted on the deck's trunk (the painting isn't changed; a tag shows how many pages
+  are up, orange when there are new ones). Tap the board to see it up close: the six painted pins stay where they are,
+  the pages go underneath.
+- **72 hours**: a page on the board, or a drawing waiting in a gift nook, fades 72 hours after it got there unless
+  someone saves it. **Save a copy** from the board (the page stays up until its time is up), or open a gift and
+  **Hang it in my room** / **Save for later** (it leaves the nook). Saved drawings are **your things** (the basket in
+  the noticeboard and gift nook screens; or tap one hanging in your room): hang them on your trunk, take them down, pin
+  them up again for another 72 hours, or give them away.
+- How it's built: `scrapbook.html` (the drawing, the nook, the board, your things) runs in a web view like the café
+  (`ScrapbookView.swift`); `ScrapbookStore.swift` keeps the drawings in Firestore; `ScrapbookProps.swift` draws the pile,
+  the board's tag, the gift nook and hung drawings in the rooms (`RoomScene.onProp` for taps). **Needs the new
+  firestore.rules published** (the "Scrapbook" part).
+
 **Shannon's changes (branch `shannon/tutorial-store-characters`, 14 Nov):**
 - **Five ready-made characters instead of the creator.**
   - The onboarding screen is now "Who are you?": pick one of five, plus your name.
@@ -507,6 +527,8 @@ cozyHouses/{CODE}/players/{uid}             coins, bag:{pieceID: count, "k_<kind
                                             gifts.{giftId}: {to, item: "<CafeGiftItem JSON>", note, at}   (what you gave)
                                             opened.{giftId}: {at, how: sip|bite|saved|vase}               (what you opened)
                                             cafeBag: ["<CafeGiftItem JSON>", ...]                          (your café basket)
+cozyHouses/{CODE}/drawings/{id}             by, image (JPEG bytes), at, place:"board"/"nook", to, note, opened, savedBy:[uid]   (fade after 72 h)
+cozyHouses/{CODE}/keepsakes/{id}            owner, by, image (JPEG bytes), savedAt, hung   (saved drawings, never fade)
 ```
 
 Gifts need no rule changes: each player only writes their own doc (the giver its `gifts`, the receiver its `opened`),

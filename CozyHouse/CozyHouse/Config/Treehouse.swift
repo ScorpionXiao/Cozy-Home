@@ -147,6 +147,9 @@ struct TreeCatalog: Decodable {
         /// Optional [col, row] where a new one goes first (Shannon, 15 Nov: railing pieces start on the railing, the
         /// fairy door at the foot of the trunk). Wall rows count down from wallTop; row 16 sits on the top rail.
         let at: [Int]?
+        /// Optional: the level this piece unlocks at in the Shop, set by hand (otherwise Progression.unlockLevels works it
+        /// out: each aisle's 3 cheapest at level 1, the rest spread up to level 10).
+        let unlock: Int?
     }
 
     struct Aisle: Decodable {
@@ -397,6 +400,28 @@ enum Treehouse {
     /// Can you slide the terraces sideways to see the whole picture? Off since Shannon asked (16 Nov) that furniture is
     /// never cut off at the screen's edges: every spot is in the normal view now, so sliding would only cut sets off.
     static let terracesSlide = false
+
+    /// The notice board painted on the trunk of the big deck (with the five letterboxes under it): tapping it opens the
+    /// task board (Rumik, 18 Nov: the board in the picture is the task board, not an extra button). In the picture's
+    /// own proportions, 0...1 from its top left (c2bg_deck_terraces: x 430-655, y 255-460 of 1024 x 1536).
+    static let taskBoardAreas: [String: CGRect] = [
+        terracesView: CGRect(x: 430.0 / 1024, y: 255.0 / 1536, width: 225.0 / 1024, height: 205.0 / 1536),
+    ]
+
+    /// Where this room's picture has the task board painted, if it does (older trees' plaza doesn't).
+    static func taskBoardArea(for room: Room) -> CGRect? { taskBoardAreas[viewID(for: room)] }
+
+    /// The stars sign (Assets: deco_stars_board, made for the big deck, 18 Nov): it stands on the top-left terrace,
+    /// next to the trunk's task board, and shows this week's stars. In the picture's proportions, 0...1 from its top
+    /// left (c2bg_deck_terraces: x 201-323, y 408-598 of 1024 x 1536). Tapping it opens the board's "This week".
+    static let starsSignAreas: [String: CGRect] = [
+        terracesView: CGRect(x: 201.0 / 1024, y: 408.0 / 1536, width: 122.0 / 1024, height: 190.0 / 1536),
+    ]
+
+    static func starsSignArea(for room: Room) -> CGRect? { starsSignAreas[viewID(for: room)] }
+
+    /// The blank paper on the stars sign's picture, 0...1 from its top left: this week's stars are drawn there.
+    static let starsSignPaper = CGRect(x: 0.152, y: 0.282, width: 0.71, height: 0.5)
 
     /// Is this room the terraces? Its Shop sells only the group sets, and they're sold only here.
     static func isTerraces(_ room: Room) -> Bool { viewID(for: room) == terracesView }
