@@ -21,7 +21,8 @@ enum OB {
 
     // MARK: Fonts
     //
-    // Grandstander (titles, buttons) and Quicksand (small text) are in the Fonts folder.
+    // Titles use the rounded system font (OB.title). Quicksand (small text) is in the Fonts folder, with Grandstander,
+    // which is no longer used.
     // They're registered here when first used, so nothing has to be added to Info.plist.
     // If a font file is missing, the rounded system font is used instead.
 
@@ -47,9 +48,10 @@ enum OB {
         return .system(size: size, weight: fallback, design: .rounded)
     }
 
-    /// Grandstander: titles and buttons.
+    /// Titles and buttons, everywhere in the app: the treehouse's own title font, the rounded system font in heavy
+    /// (Rumik, 18 Nov: one title font for the whole app, the treehouse's, instead of Grandstander).
     static func title(_ size: CGFloat, heavy: Bool = true) -> Font {
-        heavy ? font("GrandstanderThin-ExtraBold", size, .heavy) : font("GrandstanderThin-Bold", size, .bold)
+        .system(size: size, weight: heavy ? .heavy : .bold, design: .rounded)
     }
 
     /// Quicksand: everything small.

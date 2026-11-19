@@ -1,4 +1,5 @@
 import SpriteKit
+import CoreImage
 
 /// Everything the scene needs to draw one room. SwiftUI builds this from HouseStore
 /// and hands it over whenever something changes.
@@ -8,6 +9,15 @@ struct RoomSnapshot: Equatable {
     var visitors: [Visitor]
     var editable: Bool
     var selectedID: String?
+    /// Chores waiting in this room, drawn as small animated props on the floor (tap one to play it).
+    var chores: [ChoreProp] = []
+    /// The chore Activities brought you here for: a hand points at it.
+    var pointedChore: String? = nil
+
+    struct ChoreProp: Equatable {
+        let id: String              // the chore ("mop", "plant_<friend>")
+        let game: String            // its mini-game: the prop's picture is chore_<game>
+    }
 
     struct Visitor: Equatable {
         let id: String
@@ -35,6 +45,30 @@ final class RoomScene: SKScene {
     var onSelectionAnchor: ((CGPoint?) -> Void)?
     /// Tapped an empty spot (the terraces) with nothing selected that fits there: its index in the catalog's spots.
     var onEmptySpot: ((Int) -> Void)?
+    /// Tapped the notice board painted on the big deck's trunk (Treehouse.taskBoardAreas): the task board.
+    var onTaskBoard: (() -> Void)?
+    /// Tapped the stars sign standing on the big deck (Treehouse.starsSignAreas): this week's stars.
+    var onStarsSign: (() -> Void)?
+    /// Tapped a chore's prop in the room.
+    var onChore: ((String) -> Void)?
+    /// Chores that found a place on the floor (the rest are listed as cards by HouseView).
+    var onChoresPlaced: ((Set<String>) -> Void)?
+    /// A small orange-red dot on the painted board: something to collect on the task board.
+    var taskBoardDot = false {
+        didSet { if taskBoardDot != oldValue { refreshDeckDecor() } }
+    }
+    /// A hand that taps at the board until the player has opened the task board once.
+    var taskBoardHint = false {
+        didSet { if taskBoardHint != oldValue { refreshDeckDecor() } }
+    }
+    /// The same for the stars sign, until the stars board has been opened once.
+    var starsBoardHint = false {
+        didSet { if starsBoardHint != oldValue { refreshDeckDecor() } }
+    }
+    /// What the stars sign shows (this week's stars, avatar and name), drawn by HouseView.
+    var starsSignImage: UIImage? {
+        didSet { refreshStarsContent() }
+    }
 
     private let board = SKNode()
     private let backgroundLayer = SKNode()
@@ -45,6 +79,13 @@ final class RoomScene: SKScene {
     private let overlayLayer = SKNode()      // selection / drag outlines
     private let spotsNode = SKNode()         // the terraces' empty spots (in the grid layer: shown while decorating)
     private var tappedSpot: Int?             // a touch that began on an empty spot
+    private enum TapTarget: Equatable { case taskBoard, starsSign, chore(String) }
+    private var tappedTarget: TapTarget?     // a touch that began on the board, the sign or a chore's prop
+    private let deckDecor = SKNode()         // the board's glow, its name, the dot and the hand (background layer)
+    private var starsContent: SKSpriteNode?
+    private var starsSignNode: SKNode?
+    private var choreNodes: [String: SKNode] = [:]
+    private var placedChores: [RoomSnapshot.ChoreProp] = []
     private var tapStart: CGPoint = .zero    // where that touch began (scene coordinates)
 
     private var snapshot: RoomSnapshot?
@@ -124,6 +165,10 @@ final class RoomScene: SKScene {
             rebuildRoom(new.room)
         }
         gridLayer.isHidden = !new.editable
+        if old?.room != new.room || old?.chores != new.chores || old?.items != new.items
+            || old?.pointedChore != new.pointedChore {
+            placeChores()
+        }
 
         // Items are drawn directly in scene coordinates, so a moved/flipped item is simply rebuilt.
         var seen = Set<String>()
@@ -243,7 +288,417 @@ final class RoomScene: SKScene {
                                                  blocked: Treehouse.blockedCells(for: room)))
         gridLayer.addChild(spotsNode)
         refreshSpots()
+        choreNodes = [:]
+        placedChores = []
+        starsSignNode = nil
+        starsContent = nil
+        backgroundLayer.addChild(deckDecor)
+        refreshDeckDecor()
+        addStarsSign()
         fitBoard()
+    }
+
+    // MARK: - The painted task board and the stars sign (big deck)
+
+    /// An area of the room's picture (0...1 from its top left) in the board's coordinates.
+    private func pictureRect(_ area: CGRect) -> CGRect {
+        let f = camera_.backgroundFrame                  // the picture fills this, top left = (minX, maxY)
+        return CGRect(x: f.minX + area.minX * f.width, y: f.maxY - area.maxY * f.height,
+                      width: area.width * f.width, height: area.height * f.height)
+    }
+
+    /// The painted board's area (nil: this room's picture has none).
+    private var taskBoardRect: CGRect? {
+        builtRoom.flatMap(Treehouse.taskBoardArea(for:)).map(pictureRect)
+    }
+
+    private var starsSignRect: CGRect? {
+        builtRoom.flatMap(Treehouse.starsSignArea(for:)).map(pictureRect)
+    }
+
+    /// Around the painted board (Rumik, 18 Nov: show that it's the task board and invite a tap): a soft glow that
+    /// breathes along its edge, its name on a little cream tag above it, the orange-red dot when there's something to
+    /// collect, and a tapping hand until the player has opened it once.
+    private func refreshDeckDecor() {
+        deckDecor.removeAllChildren()
+        deckDecor.zPosition = 3
+        if let r = taskBoardRect {
+            highlight(r, title: "Task board", busy: taskBoardDot, hint: taskBoardHint)
+            if taskBoardDot {
+                let dot = SKShapeNode(circleOfRadius: max(r.width * 0.055, 8))
+                dot.fillColor = SKColor(hex: "#E8693F")         // TH.alert: "something needs you"
+                dot.strokeColor = SKColor(hex: "#FFFBF0")
+                dot.lineWidth = max(r.width * 0.016, 2.5)
+                dot.position = CGPoint(x: r.maxX - r.width * 0.06, y: r.maxY - r.height * 0.08)
+                dot.zPosition = 3
+                dot.run(.repeatForever(.sequence([.scale(to: 1.18, duration: 0.6), .scale(to: 1, duration: 0.6)])))
+                deckDecor.addChild(dot)
+            }
+        }
+        // The stars sign gets the same: a glow, its name, and a hand until it's been opened once (Rumik, 18 Nov).
+        if let r = starsSignRect {
+            let board = CGRect(x: r.minX, y: r.minY + r.height * 0.17, width: r.width, height: r.height * 0.83)  // not the legs
+            highlight(board, title: "Weekly stars", busy: false, hint: starsBoardHint)
+        }
+    }
+
+    /// A soft glow that breathes along the edge of `r`, a glint that sweeps across it now and then, its name on a
+    /// little cream tag above it, and (`hint`) a hand tapping at it.
+    private func highlight(_ r: CGRect, title: String, busy: Bool, hint: Bool) {
+        let side = min(r.width, r.height)
+        let glow = SKShapeNode(rect: r.insetBy(dx: -side * 0.03, dy: -side * 0.03), cornerRadius: side * 0.08)
+        glow.strokeColor = SKColor(hex: "#FFE9A6")
+        glow.fillColor = .clear
+        glow.lineWidth = max(side * 0.022, 3)
+        glow.glowWidth = max(side * 0.05, 6)
+        glow.alpha = 0.25
+        let breathe = busy ? 0.55 : 0.9
+        glow.run(.repeatForever(.sequence([.fadeAlpha(to: busy ? 1 : 0.85, duration: breathe),
+                                           .fadeAlpha(to: 0.2, duration: breathe)])))
+        deckDecor.addChild(glow)
+
+        let glint = SKShapeNode(rectOf: CGSize(width: r.width * 0.14, height: r.height * 1.3), cornerRadius: r.width * 0.07)
+        glint.fillColor = SKColor(white: 1, alpha: 0.35)
+        glint.strokeColor = .clear
+        glint.zRotation = -0.35
+        let crop = SKCropNode()
+        let maskShape = SKShapeNode(rect: r, cornerRadius: side * 0.06)
+        maskShape.fillColor = .white
+        crop.maskNode = maskShape
+        crop.addChild(glint)
+        glint.position = CGPoint(x: r.minX - r.width * 0.2, y: r.midY)
+        glint.run(.repeatForever(.sequence([
+            .wait(forDuration: 2.6 + Double(r.minX.truncatingRemainder(dividingBy: 7)) * 0.1),
+            .moveTo(x: r.maxX + r.width * 0.2, duration: 0.9),
+            .moveTo(x: r.minX - r.width * 0.2, duration: 0),
+        ])))
+        deckDecor.addChild(crop)
+
+        if let tagImage = Self.tagImage(title) {
+            let h = max(min(r.height * 0.2, 48), 34)
+            let tag = SKSpriteNode(texture: SKTexture(image: tagImage),
+                                   size: CGSize(width: h * tagImage.size.width / max(tagImage.size.height, 1), height: h))
+            // over the middle of the thing, but never cut off at the side of the screen
+            let room = CGFloat(GridLogic.visibleHalfWidth) - tag.size.width / 2 - 8
+            tag.position = CGPoint(x: min(max(r.midX, -room), room), y: r.maxY + h * 0.62)
+            tag.zPosition = 2
+            tag.run(.repeatForever(.sequence([.moveBy(x: 0, y: h * 0.08, duration: 1.1),
+                                              .moveBy(x: 0, y: -h * 0.08, duration: 1.1)])))
+            deckDecor.addChild(tag)
+        }
+
+        if hint {
+            let size = max(side * 0.32, 56)
+            deckDecor.addChild(Self.tappingHand(size: size, at: CGPoint(x: r.maxX - r.width * 0.12, y: r.minY + r.height * 0.2)))
+        }
+    }
+
+    /// The stars sign (an illustration standing on the deck, Assets: deco_stars_board), with this week's stars on its
+    /// paper. Stands among the furniture and players, by depth.
+    private func addStarsSign() {
+        starsSignNode?.removeFromParent()
+        starsSignNode = nil
+        starsContent = nil
+        guard let r = starsSignRect else { return }
+        // The picture from Assets (Treehouse/deco_stars_board); if it hasn't been added, a plain drawn sign instead,
+        // so the stars still show.
+        let image = NodeFactory.image(named: "deco_stars_board") ?? Self.plainSignImage
+        let node = SKNode()
+        let sprite = SKSpriteNode(texture: SKTexture(image: image), size: r.size)
+        sprite.position = CGPoint(x: r.midX, y: r.midY)
+        node.addChild(sprite)
+        let paper = Treehouse.starsSignPaper           // the blank paper, 0...1 of the sign picture from its top left
+        let content = SKSpriteNode(color: .clear, size: CGSize(width: r.width * paper.width, height: r.height * paper.height))
+        content.position = CGPoint(x: r.minX + r.width * paper.midX, y: r.maxY - r.height * paper.midY)
+        content.zPosition = 1
+        node.addChild(content)
+        // Part of the deck: just above the picture, under furniture and players (like the painted board).
+        node.zPosition = 1
+        backgroundLayer.addChild(node)
+        starsSignNode = node
+        starsContent = content
+        refreshStarsContent()
+    }
+
+    private func refreshStarsContent() {
+        guard let content = starsContent else { return }
+        if let image = starsSignImage {
+            content.texture = SKTexture(image: image)
+            content.color = .white
+            content.colorBlendFactor = 0
+        } else {
+            content.texture = nil
+            content.color = .clear
+        }
+    }
+
+    // MARK: - Chores in the room (Rumik, 18 Nov: each mini-game is a little animated prop on the floor)
+
+    /// Put each waiting chore on a free floor square, spread out, away from the board and the sign.
+    private func placeChores() {
+        choreNodes.values.forEach { $0.removeFromParent() }
+        choreNodes = [:]
+        guard let snap = snapshot, let room = builtRoom, room == snap.room, !snap.editable, !snap.chores.isEmpty else {
+            if !(snapshot?.chores.isEmpty ?? true) { onChoresPlaced?([]) }
+            placedChores = []
+            return
+        }
+        let probe = ItemDefinition(id: "chore_prop", name: "", footprint: GridSize(cols: 1, rows: 1), layer: .floor,
+                                   width: 0.6, assetName: "", price: 0)
+        let grid = Treehouse.floorGrid(for: room)
+        let keepClear = [taskBoardRect, starsSignRect].compactMap { $0?.insetBy(dx: -40, dy: -40) }
+        var free: [(GridPoint, CGPoint)] = []
+        for r in 0..<grid.rows {
+            for c in 0..<grid.cols {
+                let g = GridPoint(col: c, row: r)
+                guard GridLogic.canPlace(probe, at: g, on: .floor, room: room, items: snap.items) else { continue }
+                let x = camera_.floorX(col: Double(c) + 0.5), z = camera_.floorZ(row: Double(r) + 0.5)
+                let p = camera_.point(x: x, z: z)
+                guard !keepClear.contains(where: { $0.contains(p) }) else { continue }
+                free.append((g, p))
+            }
+        }
+        // Nearer the middle of the room first (not the very front, where the buttons are).
+        let midC = Double(grid.cols - 1) / 2, midR = Double(grid.rows - 1) * 0.5
+        free.sort { a, b in
+            let sa = abs(Double(a.0.col) - midC) * 0.5 + abs(Double(a.0.row) - midR)
+            let sb = abs(Double(b.0.col) - midC) * 0.5 + abs(Double(b.0.row) - midR)
+            return sa == sb ? (a.0.row, a.0.col) < (b.0.row, b.0.col) : sa < sb
+        }
+        var taken: [GridPoint] = []
+        var placed: [RoomSnapshot.ChoreProp] = []
+        for chore in snap.chores {
+            let spread = free.first { f in taken.allSatisfy { max(abs($0.col - f.0.col), abs($0.row - f.0.row)) >= 3 } }
+            let any = free.first { f in !taken.contains(f.0) }
+            guard let spot = spread ?? any else { continue }
+            taken.append(spot.0)
+            free.removeAll { $0.0 == spot.0 }
+            let node = choreNode(chore, at: spot.0, pointed: snap.pointedChore == chore.id)
+            standingLayer.addChild(node)
+            choreNodes[chore.id] = node
+            placed.append(chore)
+        }
+        placedChores = placed
+        onChoresPlaced?(Set(placed.map(\.id)))
+    }
+
+    private func choreNode(_ chore: RoomSnapshot.ChoreProp, at g: GridPoint, pointed: Bool) -> SKNode {
+        let x = camera_.floorX(col: Double(g.col) + 0.5), z = camera_.floorZ(row: Double(g.row) + 0.5)
+        let node = SKNode()
+        node.position = camera_.point(x: x, z: z)
+        node.zPosition = camera_.depth(x: x, z: z)
+        let width = 0.62 * camera_.unitsPerMetre(atX: x, z: z)
+
+        // A soft patch of gold light on the floor under it (Rumik, 18 Nov: a ring of gold so chores stand out).
+        if let halo = Self.haloImage {
+            let floorGlow = SKSpriteNode(texture: SKTexture(image: halo), size: CGSize(width: width * 1.9, height: width * 0.75))
+            floorGlow.zPosition = -1
+            floorGlow.run(.repeatForever(.sequence([.fadeAlpha(to: 0.6, duration: 1.1), .fadeAlpha(to: 1, duration: 1.1)])))
+            node.addChild(floorGlow)
+        }
+
+        let body = SKNode()
+        node.addChild(body)
+        var height = width
+        if let image = NodeFactory.image(named: "chore_" + chore.game) {
+            height = width * image.size.height / max(image.size.width, 1)
+            let texture = SKTexture(image: image)
+            let size = CGSize(width: width, height: height)
+            // A gold glow around its outline: a gold copy of the picture, blurred, behind it, breathing.
+            let glow = SKEffectNode()
+            glow.shouldRasterize = false
+            glow.filter = CIFilter(name: "CIGaussianBlur", parameters: ["inputRadius": Double(width * 0.09)])
+            let copy = SKSpriteNode(texture: texture, size: CGSize(width: size.width * 1.08, height: size.height * 1.06))
+            copy.anchorPoint = CGPoint(x: 0.5, y: 0)
+            copy.position = CGPoint(x: 0, y: -size.height * 0.03)
+            copy.color = SKColor(hex: "#FFD25A")
+            copy.colorBlendFactor = 1
+            glow.addChild(copy)
+            glow.zPosition = -0.5
+            glow.run(.repeatForever(.sequence([.fadeAlpha(to: 0.55, duration: 1.1), .fadeAlpha(to: 1, duration: 1.1)])))
+            body.addChild(glow)
+            let sprite = SKSpriteNode(texture: texture, size: size)
+            sprite.anchorPoint = CGPoint(x: 0.5, y: 0)
+            body.addChild(sprite)
+        }
+        // two little sparkles that twinkle on either side
+        for (i, spot) in [CGPoint(x: -width * 0.55, y: height * 0.75), CGPoint(x: width * 0.58, y: height * 0.35)].enumerated() {
+            let star = SKShapeNode(path: Self.sparklePath(size: width * (i == 0 ? 0.2 : 0.15)))
+            star.fillColor = SKColor(hex: "#FFF2B8")
+            star.strokeColor = SKColor(hex: "#E9B949")
+            star.lineWidth = width * 0.012
+            star.position = spot
+            star.zPosition = 2
+            star.setScale(0.6)
+            star.run(.repeatForever(.sequence([.wait(forDuration: Double(i) * 0.6),
+                                               .group([.scale(to: 1, duration: 0.4), .fadeAlpha(to: 1, duration: 0.4)]),
+                                               .group([.scale(to: 0.5, duration: 0.5), .fadeAlpha(to: 0.3, duration: 0.5)]),
+                                               .wait(forDuration: 0.6)])))
+            body.addChild(star)
+        }
+        // "!": something to do here
+        let dot = SKShapeNode(circleOfRadius: width * 0.1)
+        dot.fillColor = SKColor(hex: "#E8693F")
+        dot.strokeColor = SKColor(hex: "#FFFBF0")
+        dot.lineWidth = width * 0.035
+        dot.position = CGPoint(x: width * 0.36, y: height * 0.95)
+        dot.zPosition = 2
+        dot.run(.repeatForever(.sequence([.scale(to: 1.2, duration: 0.5), .scale(to: 1, duration: 0.5)])))
+        body.addChild(dot)
+
+        Self.animate(body, game: chore.game, width: width, height: height)
+        if pointed {
+            node.addChild(Self.tappingHand(size: width * 0.55, at: CGPoint(x: width * 0.45, y: height * 0.3)))
+        }
+        return node
+    }
+
+    /// A plain wooden sign on two legs with a cream paper, the same proportions as deco_stars_board (used only if
+    /// that picture is missing from Assets).
+    private static let plainSignImage: UIImage = {
+        let size = CGSize(width: 434, height: 680)
+        return UIGraphicsImageRenderer(size: size).image { _ in
+            let wood = UIColor(red: 0.80, green: 0.56, blue: 0.31, alpha: 1)
+            let edge = UIColor(red: 0.54, green: 0.35, blue: 0.21, alpha: 1)
+            for x in [70.0, 330.0] {                                     // legs
+                let leg = UIBezierPath(roundedRect: CGRect(x: x, y: 540, width: 38, height: 138), cornerRadius: 8)
+                wood.setFill(); leg.fill(); edge.setStroke(); leg.lineWidth = 6; leg.stroke()
+            }
+            let frame = UIBezierPath(roundedRect: CGRect(x: 30, y: 60, width: 374, height: 520), cornerRadius: 36)
+            wood.setFill(); frame.fill(); edge.setStroke(); frame.lineWidth = 8; frame.stroke()
+            let top = UIBezierPath(ovalIn: CGRect(x: 110, y: 8, width: 214, height: 110))
+            wood.setFill(); top.fill(); edge.setStroke(); top.lineWidth = 7; top.stroke()
+            let paper = UIBezierPath(roundedRect: CGRect(x: 66, y: 192, width: 308, height: 340), cornerRadius: 10)
+            UIColor(red: 1, green: 0.97, blue: 0.89, alpha: 1).setFill(); paper.fill()
+        }
+    }()
+
+    /// A round soft gold glow, fading to clear at its edge (squashed into an ellipse on the floor).
+    private static let haloImage: UIImage? = {
+        let side: CGFloat = 128
+        return UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { context in
+            let colors = [UIColor(red: 1, green: 0.93, blue: 0.59, alpha: 0.95).cgColor,
+                          UIColor(red: 1, green: 0.84, blue: 0.35, alpha: 0.5).cgColor,
+                          UIColor(red: 1, green: 0.84, blue: 0.35, alpha: 0).cgColor] as CFArray
+            guard let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors,
+                                            locations: [0, 0.55, 1]) else { return }
+            let c = CGPoint(x: side / 2, y: side / 2)
+            context.cgContext.drawRadialGradient(gradient, startCenter: c, startRadius: 0, endCenter: c,
+                                                 endRadius: side / 2, options: [])
+        }
+    }()
+
+    /// Each prop's own little loop: the basket waits for a falling leaf, the lights blink, the dust bunnies hop...
+    private static func animate(_ body: SKNode, game: String, width w: CGFloat, height h: CGFloat) {
+        func loop(_ actions: [SKAction]) -> SKAction { .repeatForever(.sequence(actions)) }
+        let bob = loop([.moveBy(x: 0, y: h * 0.04, duration: 0.8), .moveBy(x: 0, y: -h * 0.04, duration: 0.8)])
+        bob.timingMode = .easeInEaseOut
+        switch game {
+        case "leaves":
+            // the empty basket, and a leaf drifting down into it every few seconds
+            body.run(bob)
+            body.run(loop([.wait(forDuration: 1.6), .run { [weak body] in
+                guard let body else { return }
+                let leaf = SKShapeNode(ellipseOf: CGSize(width: w * 0.18, height: w * 0.09))
+                leaf.fillColor = SKColor(hex: ["#9BB86A", "#E3A857", "#D9844F"].randomElement()!)
+                leaf.strokeColor = .clear
+                leaf.position = CGPoint(x: CGFloat.random(in: -w * 0.3...w * 0.3), y: h * 1.9)
+                leaf.zPosition = 1
+                leaf.alpha = 0
+                body.addChild(leaf)
+                let fall = SKAction.move(to: CGPoint(x: 0, y: h * 0.62), duration: 1.6)
+                fall.timingMode = .easeIn
+                leaf.run(.sequence([.group([fall, .fadeIn(withDuration: 0.3), .rotate(byAngle: 3, duration: 1.6)]),
+                                    .fadeOut(withDuration: 0.25), .removeFromParent()]))
+            }]))
+        case "lights":
+            body.run(loop([.fadeAlpha(to: 0.6, duration: 0.45), .fadeAlpha(to: 1, duration: 0.45), .wait(forDuration: 0.4)]))
+        case "mop", "order", "books":
+            body.run(loop([.rotate(toAngle: 0.08, duration: 0.35), .rotate(toAngle: -0.08, duration: 0.7),
+                           .rotate(toAngle: 0, duration: 0.35), .wait(forDuration: 1.2)]))
+        case "plant":
+            let sway = loop([.rotate(toAngle: 0.05, duration: 1.2), .rotate(toAngle: -0.05, duration: 1.2)])
+            sway.timingMode = .easeInEaseOut
+            body.run(sway)
+        case "bunnies":
+            let up = SKAction.moveBy(x: 0, y: h * 0.18, duration: 0.18)
+            up.timingMode = .easeOut
+            let down = up.reversed()
+            down.timingMode = .easeIn
+            body.run(loop([up, down, .moveBy(x: 0, y: 0, duration: 0.15), up, down, .wait(forDuration: 1.6)]))
+        case "dishes":
+            body.run(bob)
+            body.run(loop([.wait(forDuration: 0.7), .run { [weak body] in
+                guard let body else { return }
+                let bubble = SKShapeNode(circleOfRadius: w * CGFloat.random(in: 0.04...0.07))
+                bubble.fillColor = SKColor(white: 1, alpha: 0.75)
+                bubble.strokeColor = SKColor(hex: "#B7D3DE")
+                bubble.lineWidth = w * 0.01
+                bubble.position = CGPoint(x: CGFloat.random(in: -w * 0.25...w * 0.25), y: h * 0.75)
+                bubble.zPosition = 1
+                body.addChild(bubble)
+                bubble.run(.sequence([.group([.moveBy(x: 0, y: h * 0.5, duration: 1.4), .fadeOut(withDuration: 1.4)]),
+                                      .removeFromParent()]))
+            }]))
+        default:                                          // bed, laundry: a slow breath
+            let breathe = loop([.scaleX(to: 1.02, y: 1.05, duration: 0.9), .scaleX(to: 1, y: 1, duration: 0.9)])
+            breathe.timingMode = .easeInEaseOut
+            body.run(breathe)
+        }
+    }
+
+    /// A hand that taps at something: an invitation to tap.
+    private static func tappingHand(size: CGFloat, at point: CGPoint) -> SKNode {
+        let node = SKNode()
+        node.position = point
+        node.zPosition = 6
+        let config = UIImage.SymbolConfiguration(pointSize: 64, weight: .bold)
+        if let symbol = UIImage(systemName: "hand.point.up.left.fill", withConfiguration: config)?
+            .withTintColor(UIColor(red: 0.6, green: 0.42, blue: 0.26, alpha: 1), renderingMode: .alwaysOriginal) {
+            let ring = SKShapeNode(circleOfRadius: size * 0.42)
+            ring.strokeColor = SKColor(hex: "#FFFBF0")
+            ring.lineWidth = size * 0.06
+            ring.fillColor = .clear
+            ring.alpha = 0
+            ring.position = CGPoint(x: -size * 0.18, y: size * 0.32)
+            ring.run(.repeatForever(.sequence([
+                .group([.fadeAlpha(to: 0.9, duration: 0.05), .scale(to: 0.4, duration: 0.05)]),
+                .group([.fadeOut(withDuration: 0.7), .scale(to: 1.2, duration: 0.7)]),
+                .wait(forDuration: 0.6),
+            ])))
+            node.addChild(ring)
+            let hand = SKSpriteNode(texture: SKTexture(image: symbol),
+                                    size: CGSize(width: size, height: size * symbol.size.height / max(symbol.size.width, 1)))
+            hand.anchorPoint = CGPoint(x: 0.3, y: 0.85)
+            hand.position = CGPoint(x: -size * 0.18, y: size * 0.32)
+            let press = SKAction.sequence([.moveBy(x: -size * 0.06, y: size * 0.08, duration: 0.35),
+                                           .moveBy(x: size * 0.06, y: -size * 0.08, duration: 0.35),
+                                           .wait(forDuration: 0.65)])
+            hand.run(.repeatForever(press))
+            node.addChild(hand)
+        }
+        return node
+    }
+
+    /// A little cream tag with a honey edge and brown words in the title font (the board's name).
+    private static func tagImage(_ text: String) -> UIImage? {
+        var font = UIFont.systemFont(ofSize: 40, weight: .heavy)
+        if let rounded = font.fontDescriptor.withDesign(.rounded) { font = UIFont(descriptor: rounded, size: 40) }
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: font, .foregroundColor: UIColor(red: 0.6, green: 0.42, blue: 0.26, alpha: 1),
+        ]
+        let textSize = (text as NSString).size(withAttributes: attributes)
+        let size = CGSize(width: ceil(textSize.width) + 56, height: ceil(textSize.height) + 26)
+        return UIGraphicsImageRenderer(size: size).image { _ in
+            let pill = UIBezierPath(roundedRect: CGRect(origin: .zero, size: size).insetBy(dx: 3, dy: 3),
+                                    cornerRadius: (size.height - 6) / 2)
+            UIColor(red: 1, green: 0.984, blue: 0.94, alpha: 1).setFill()
+            pill.fill()
+            UIColor(red: 0.875, green: 0.73, blue: 0.447, alpha: 1).setStroke()
+            pill.lineWidth = 5
+            pill.stroke()
+            (text as NSString).draw(at: CGPoint(x: 28, y: 13), withAttributes: attributes)
+        }
     }
 
     /// Draw the empty spots (terraces): glowing where the selected set fits, dim where it doesn't. A spot with a set in
@@ -346,8 +801,15 @@ final class RoomScene: SKScene {
         pan = camera_.isMultiFloor && Treehouse.terracesSlide ? (touch.location(in: self).x, panX) : nil
         panMoved = false
         tappedSpot = nil
-        guard let snap = snapshot, snap.editable else { return }
+        tappedTarget = nil
         let p = touch.location(in: board)
+        // Outside Decorate: a chore's prop, the painted task board or the stars sign takes the tap.
+        if snapshot?.editable != true, let target = tapTarget(at: p) {
+            tappedTarget = target
+            tapStart = touch.location(in: self)
+            return
+        }
+        guard let snap = snapshot, snap.editable else { return }
         guard let item = item(at: p) else {
             tappedSpot = emptySpot(at: p)
             tapStart = touch.location(in: self)
@@ -377,9 +839,9 @@ final class RoomScene: SKScene {
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-        if tappedSpot != nil, let touch = touches.first {        // moved off: not a tap on the spot after all
+        if tappedSpot != nil || tappedTarget != nil, let touch = touches.first {   // moved off: not a tap after all
             let p = touch.location(in: self)
-            if hypot(p.x - tapStart.x, p.y - tapStart.y) > 12 { tappedSpot = nil }
+            if hypot(p.x - tapStart.x, p.y - tapStart.y) > 12 { tappedSpot = nil; tappedTarget = nil }
         }
         if let pan, let touch = touches.first {
             if abs(touch.location(in: self).x - pan.fingerX) > 6 { panMoved = true }
@@ -459,6 +921,22 @@ final class RoomScene: SKScene {
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if let target = tappedTarget {                       // a tap on the board, the sign or a chore
+            tappedTarget = nil
+            let tapped = !panMoved
+            pan = nil
+            tappedSpot = nil
+            guard tapped else { return }
+            Haptics.selection()
+            switch target {
+            case .taskBoard: onTaskBoard?()
+            case .starsSign: onStarsSign?()
+            case .chore(let id):
+                if let node = choreNodes[id] { hop(node) }
+                onChore?(id)
+            }
+            return
+        }
         if pan != nil || tappedSpot != nil {
             let sliding = pan != nil
             pan = nil
@@ -489,6 +967,17 @@ final class RoomScene: SKScene {
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
         touchesEnded(touches, with: event)
+    }
+
+    /// What a tap outside Decorate is on: a chore's prop (front-most first), the stars sign, or the painted board.
+    private func tapTarget(at p: CGPoint) -> TapTarget? {
+        let chore = choreNodes
+            .filter { $0.value.calculateAccumulatedFrame().insetBy(dx: -12, dy: -12).contains(p) }
+            .max { $0.value.zPosition < $1.value.zPosition }
+        if let chore { return .chore(chore.key) }
+        if let sign = starsSignNode, sign.calculateAccumulatedFrame().contains(p) { return .starsSign }
+        if taskBoardRect?.contains(p) == true { return .taskBoard }
+        return nil
     }
 
     /// Front-most furniture whose picture contains the point, then wall pieces, then rugs.

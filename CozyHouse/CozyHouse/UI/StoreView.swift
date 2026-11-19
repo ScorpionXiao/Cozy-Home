@@ -84,9 +84,9 @@ struct StoreView: View {
     /// aisles as chips in a row, and one row of the aisle's pieces scrolling sideways (the next card peeks in).
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Capsule().fill(Color(hex: "#DDCDB4")).frame(width: 40, height: 5).frame(maxWidth: .infinity)
+            Capsule().fill(TH.honey).frame(width: 40, height: 5).frame(maxWidth: .infinity)
             HStack(spacing: 8) {
-                Text("Shop").font(.system(size: 21, weight: .heavy, design: .rounded)).foregroundStyle(brown)
+                Text("Shop").font(OB.title(21)).foregroundStyle(brown)
                 Spacer()
                 CoinPill(coins: store.wallet.coins, scale: 0.8)
                 Button {
@@ -104,10 +104,11 @@ struct StoreView: View {
             shelf
         }
         .padding(.top, 8).padding(.bottom, 12)
+        .onDisappear { store.markShopSeen() }          // "New" is only new once
         .background(
             UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24)
                 .fill(paper)
-                .overlay(UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24).strokeBorder(wood, lineWidth: 2.5))
+                .overlay(UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24).strokeBorder(TH.honey, lineWidth: 2))
                 .padding(.bottom, -40)
                 .ignoresSafeArea(edges: .bottom))
     }
@@ -127,12 +128,12 @@ struct StoreView: View {
                         } label: {
                             HStack(spacing: 5) {
                                 picture(a.icon).frame(width: 24, height: 22)
-                                Text(a.name).font(.system(size: 13, weight: .heavy, design: .rounded))
+                                Text(a.name).font(OB.title(13))
                             }
-                            .foregroundStyle(on ? Color(hex: "#D9653B") : brown)
+                            .foregroundStyle(on ? TH.butter : brown)
                             .padding(.leading, 7).padding(.trailing, 12).frame(height: 34)
-                            .background(Capsule().fill(on ? Color(hex: "#F7DFCB") : Color(hex: "#FFFDF7")))
-                            .overlay(Capsule().strokeBorder(on ? Color(hex: "#D9653B") : Color(hex: "#D9C4A3"), lineWidth: 2))
+                            .background(Capsule().fill(on ? TH.brown : TH.card))
+                            .overlay(Capsule().strokeBorder(on ? .clear : TH.honey, lineWidth: 1.5))
                         }
                         .buttonStyle(.plain)
                         .id(a.id)
@@ -154,7 +155,7 @@ struct StoreView: View {
         ScrollViewReader { reader in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    ForEach(current.wares) { ware in card(ware).frame(width: 98).id(ware.id) }
+                    ForEach(shelved(current.wares)) { ware in card(ware).frame(width: 98).id(ware.id) }
                 }
                 .scrollTargetLayout()
                 .padding(.horizontal, Self.rowInset)
@@ -171,8 +172,45 @@ struct StoreView: View {
         .id(current.id)                     // a fresh row (from its start) for each aisle
     }
 
+    /// Unlocked pieces first (in the aisle's order), then the locked ones by the level they open at.
+    private func shelved(_ wares: [Ware]) -> [Ware] {
+        let open = wares.filter { lockLevel($0) == nil }
+        let locked = wares.filter { lockLevel($0) != nil }
+            .enumerated()
+            .sorted { (lockLevel($0.element) ?? 0, $0.offset) < (lockLevel($1.element) ?? 0, $1.offset) }
+            .map(\.element)
+        return open + locked
+    }
+
+    /// The level a piece needs, if you haven't reached it (spaces are never locked).
+    private func lockLevel(_ ware: Ware) -> Int? {
+        guard case .piece(let def) = ware, !store.isUnlocked(def) else { return nil }
+        return Progression.unlockLevel(of: def)
+    }
+
+    /// Not enough coins for it (Rumik, 18 Nov: say so on the card, before it's tried in the room). A space you
+    /// already own costs nothing more.
+    private func tooDear(_ ware: Ware) -> Bool {
+        if case .kind(let k) = ware, store.owns(k) { return false }
+        return store.walletLoaded && ware.price > store.wallet.coins
+    }
+
     private func card(_ ware: Ware) -> some View {
-        Button {
+        let locked = lockLevel(ware)
+        let short = locked == nil && tooDear(ware)
+        return Button {
+            if case .piece(let def) = ware, locked != nil {
+                Haptics.light()
+                Sound.play("ui_error")
+                store.status = store.lockedMessage(def)
+                return
+            }
+            if short {
+                Haptics.warning()
+                Sound.play("ui_warn")
+                store.status = "You need \(ware.price - store.wallet.coins) more coins for the \(ware.name.lowercased()). Chores pay coins!"
+                return
+            }
             Haptics.selection()
             Sound.play("ui_pop")
             switch ware {
@@ -182,9 +220,26 @@ struct StoreView: View {
         } label: {
             VStack(spacing: 3) {
                 RoundedRectangle(cornerRadius: 14)
-                    .fill(Color(hex: "#F5E4CF"))
+                    .fill(TH.panel)
                     .frame(height: 84)
-                    .overlay(picture(ware.picture).padding(8))
+                    .overlay(picture(ware.picture).padding(8).opacity(locked != nil ? 0.38 : (short ? 0.6 : 1)))
+                    .overlay {
+                        if locked != nil {
+                            Image(systemName: "lock.fill")
+                                .font(.system(size: 18, weight: .bold))
+                                .foregroundStyle(TH.brown.opacity(0.75))
+                        }
+                    }
+                    .overlay(alignment: .topLeading) {
+                        if case .piece(let def) = ware, store.isNew(def) {
+                            Text("New")
+                                .font(OB.title(11))
+                                .foregroundStyle(TH.card)
+                                .padding(.horizontal, 6).padding(.vertical, 1)
+                                .background(Capsule().fill(TH.alert))       // just unlocked: "look at this"
+                                .padding(5)
+                        }
+                    }
                     .overlay(alignment: .topTrailing) {
                         if let badge = badge(ware) {
                             Text(badge)
@@ -196,16 +251,27 @@ struct StoreView: View {
                         }
                     }
                 Text(ware.name)
-                    .font(.system(size: 11.5, weight: .heavy, design: .rounded))
+                    .font(OB.title(11.5))
                     .lineLimit(1).minimumScaleFactor(0.75)
-                HStack(spacing: 4) {
-                    CoinDot(size: 12)
-                    Text("\(ware.price)").font(.system(size: 12.5, weight: .heavy, design: .rounded))
+                if let locked {
+                    HStack(spacing: 3) {
+                        Image(systemName: "lock.fill").font(.system(size: 10, weight: .bold))
+                        Text("Lv \(locked)").font(OB.title(12.5))
+                    }
+                    .foregroundStyle(TH.soft)
+                } else {
+                    HStack(spacing: 4) {
+                        CoinDot(size: 12).opacity(short ? 0.55 : 1)
+                        Text("\(ware.price)").font(OB.title(12.5))
+                            .foregroundStyle(short ? TH.danger : brown)          // not enough coins: red price
+                    }
                 }
             }
             .foregroundStyle(brown)
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(locked.map { "\(ware.name), unlocks at level \($0)" }
+                            ?? "\(ware.name), \(ware.price) coins\(short ? ", not enough coins" : "")")
     }
 
     /// "×2" on furniture you own, "✓" on a kind of space that's yours.
@@ -291,19 +357,19 @@ struct CoinPill: View {
         HStack(spacing: 5 * scale) {
             GoldCoin()
                 .frame(width: 38 * scale, height: 38 * scale)
-                .shadow(color: Color(hex: "#5A3D29").opacity(0.3), radius: 0, y: 2 * scale)
+                .shadow(color: TH.shadow, radius: 6, y: 3)
             // Counts to a new total instead of jumping: up as chore coins land, down when you buy something.
             CountingNumber(value: Double(coins))
-                .font(.system(size: 14.5 * scale, weight: .heavy, design: .rounded))
-                .foregroundStyle(Color(hex: "#4A2F1C"))
+                .font(OB.title(14.5 * scale))
+                .foregroundStyle(TH.brown)
                 .monospacedDigit()
                 .animation(.easeOut(duration: 0.4), value: coins)
         }
         .padding(.trailing, 12 * scale)
         .background {
-            Capsule().fill(Color(hex: "#FFF8EC"))
-                .overlay(Capsule().strokeBorder(Color(hex: "#5A3D29"), lineWidth: 2.5))
-                .shadow(color: Color(hex: "#5A3D29").opacity(0.25), radius: 0, y: 2)
+            Capsule().fill(TH.card)
+                .overlay(Capsule().strokeBorder(TH.honey, lineWidth: 2))
+                .shadow(color: TH.shadow, radius: 6, y: 3)
                 .frame(height: 30 * scale)
                 .padding(.leading, 19 * scale)          // the pill starts under the coin's middle
         }

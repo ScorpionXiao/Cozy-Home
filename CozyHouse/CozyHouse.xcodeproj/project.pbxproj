@@ -191,7 +191,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = MQFNF6FVSR;
+				DEVELOPMENT_TEAM = UY3MQDQXAY;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "Cozy House";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -205,7 +205,7 @@
 				);
 				MARKETING_VERSION = 0.1;
 				OTHER_LDFLAGS = "-ObjC";
-				PRODUCT_BUNDLE_IDENTIFIER = com.xiuyuanqi.CozyHouse;
+				PRODUCT_BUNDLE_IDENTIFIER = com.ruby.CozyHouse;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -221,7 +221,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = MQFNF6FVSR;
+				DEVELOPMENT_TEAM = UY3MQDQXAY;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "Cozy House";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -235,7 +235,7 @@
 				);
 				MARKETING_VERSION = 0.1;
 				OTHER_LDFLAGS = "-ObjC";
-				PRODUCT_BUNDLE_IDENTIFIER = com.xiuyuanqi.CozyHouse;
+				PRODUCT_BUNDLE_IDENTIFIER = com.ruby.CozyHouse;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SWIFT_EMIT_LOC_STRINGS = YES;
