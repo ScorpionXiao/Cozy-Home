@@ -39,7 +39,7 @@ struct SplashView: View {
             }
         }
         .background(SkyGradient().ignoresSafeArea())
-        .accessibilityLabel("Cosy Home")
+        .accessibilityLabel("Treebrooke")
     }
 
     @ViewBuilder
@@ -410,7 +410,7 @@ struct OnboardingFlow: View {
                     say("Copied \(houseCode). Send it to a friend!")
                 }
                 pill("Copy invite", fill: OB.white) {
-                    UIPasteboard.general.string = "Come live in my treehouse in Cosy Home! House code: \(houseCode)"
+                    UIPasteboard.general.string = "Come live in my treehouse in Treebrooke! House code: \(houseCode)"
                     Haptics.light()
                     Sound.play("ui_copy")
                     say("Invite message copied. Paste it in any chat.")

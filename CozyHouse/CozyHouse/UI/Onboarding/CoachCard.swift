@@ -108,7 +108,7 @@ struct InviteSheet: View {
                     THButtonLabel(title: "Copy house code", size: 20, height: 52, full: true)
                 }
                 .buttonStyle(PressStyle())
-                ShareLink(item: "Come live in my treehouse in Cosy Home! House code: \(house.id)") {
+                ShareLink(item: "Come live in my treehouse in Treebrooke! House code: \(house.id)") {
                     Text("Send an invite message")
                         .font(OB.text(15)).underline()
                         .foregroundStyle(TH.brown)

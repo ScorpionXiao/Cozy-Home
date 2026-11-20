@@ -187,7 +187,7 @@ struct HouseSettingsView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(copied ? "Copied" : "Copy code")
-                ShareLink(item: "Come live in my treehouse in Cosy Home! House code: \(house.id)") {
+                ShareLink(item: "Come live in my treehouse in Treebrooke! House code: \(house.id)") {
                     iconTile("square.and.arrow.up", filled: false)
                 }
                 .buttonStyle(.plain)
