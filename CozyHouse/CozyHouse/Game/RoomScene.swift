@@ -413,38 +413,10 @@ final class RoomScene: SKScene {
         }
     }
 
-    /// A soft glow that breathes along the edge of `r`, a glint that sweeps across it now and then, its name on a
-    /// little cream tag above it, and (`hint`) a hand tapping at it.
+    /// Its name on a little cream tag above it, and (`hint`) a hand tapping at it. No glow or sweeping glint around
+    /// the board or the stars sign any more (Shannon, 19 Nov: the caption is enough; no outline pulsing).
     private func highlight(_ r: CGRect, title: String, busy: Bool, hint: Bool) {
         let side = min(r.width, r.height)
-        let glow = SKShapeNode(rect: r.insetBy(dx: -side * 0.03, dy: -side * 0.03), cornerRadius: side * 0.08)
-        glow.strokeColor = SKColor(hex: "#FFE9A6")
-        glow.fillColor = .clear
-        glow.lineWidth = max(side * 0.022, 3)
-        glow.glowWidth = max(side * 0.05, 6)
-        glow.alpha = 0.25
-        let breathe = busy ? 0.55 : 0.9
-        glow.run(.repeatForever(.sequence([.fadeAlpha(to: busy ? 1 : 0.85, duration: breathe),
-                                           .fadeAlpha(to: 0.2, duration: breathe)])))
-        deckDecor.addChild(glow)
-
-        let glint = SKShapeNode(rectOf: CGSize(width: r.width * 0.14, height: r.height * 1.3), cornerRadius: r.width * 0.07)
-        glint.fillColor = SKColor(white: 1, alpha: 0.35)
-        glint.strokeColor = .clear
-        glint.zRotation = -0.35
-        let crop = SKCropNode()
-        let maskShape = SKShapeNode(rect: r, cornerRadius: side * 0.06)
-        maskShape.fillColor = .white
-        crop.maskNode = maskShape
-        crop.addChild(glint)
-        glint.position = CGPoint(x: r.minX - r.width * 0.2, y: r.midY)
-        glint.run(.repeatForever(.sequence([
-            .wait(forDuration: 2.6 + Double(r.minX.truncatingRemainder(dividingBy: 7)) * 0.1),
-            .moveTo(x: r.maxX + r.width * 0.2, duration: 0.9),
-            .moveTo(x: r.minX - r.width * 0.2, duration: 0),
-        ])))
-        deckDecor.addChild(crop)
-
         if let tagImage = Self.tagImage(title) {
             let h = max(min(r.height * 0.2, 48), 34)
             let tag = SKSpriteNode(texture: SKTexture(image: tagImage),
