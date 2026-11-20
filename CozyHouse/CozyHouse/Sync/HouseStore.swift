@@ -59,6 +59,11 @@ final class HouseStore: ObservableObject {
     @Published var addingHouse = false
     /// Set from House settings (or "My treehouses"): the character creator opens again.
     @Published var editingCharacter = false
+    /// The café is open (kept here, not in HouseView, so it stays open if the game screen is rebuilt).
+    @Published var inCafe = false
+    /// A café gift you're taking to a friend's room (Shannon, 19 Nov): kept here, not in HouseView, so it survives the
+    /// game screen being rebuilt (the app coming back to the front reloads the treehouse).
+    @Published var carrying: CarriedGift?
     /// The first-steps guide in the open treehouse: 0 furnish your room, 1 visit the Store,
     /// 2 invite a friend, 3 all done (card still showing); nil = no guide (finished, or an older treehouse).
     @Published private(set) var coachStep: Int?
@@ -76,6 +81,8 @@ final class HouseStore: ObservableObject {
     private var reclaimedPlazaIDs = Set<String>()       // old-plaza pieces already sent back to your storage
     private var decoratingNow = false
     private var roomsFromServer = false
+    /// Rooms whose furniture has arrived from the server at least once (not just the phone's cache).
+    private var itemsFromServer = Set<String>()
 
     init() {
         myName = UserDefaults.standard.string(forKey: "nickname") ?? "Player\(Int.random(in: 100...999))"
@@ -409,6 +416,14 @@ final class HouseStore: ObservableObject {
         housesRef.document(house.id).updateData(["name": String(trimmed.prefix(30))], completion: report)
     }
 
+    /// The tree's background, shared by the whole house: any member may change it (House settings).
+    func setTreeBackground(_ id: String) {
+        guard let house, house.members.contains(uid), Treehouse.treeBackgrounds.contains(where: { $0.id == id }),
+              id != house.treeBg else { return }
+        self.house?.treeBg = id                 // show it straight away; the listener confirms it
+        housesRef.document(house.id).updateData(["treeBg": id], completion: report)
+    }
+
     /// Give a player decorating rights in a room, or take them away.
     /// Bedrooms: the bedroom's owner decides (stored as `editors`).
     /// Shared rooms: the house owner decides (stored as `blocked`, since everyone can edit by default).
@@ -435,6 +450,7 @@ final class HouseStore: ObservableObject {
         currentRoomID = id
         if let room = currentRoom { tidyFloor(of: room) }
         if id == nil { decoratingNow = false }
+        ensureGiftNook()
         writePresence()
         noteRoomEntered()
     }
@@ -511,6 +527,10 @@ final class HouseStore: ObservableObject {
     /// Takes a piece out of the room and into YOUR storage (furniture is never deleted).
     func putAway(_ item: PlacedItem) {
         guard let house, let room = rooms.first(where: { $0.id == item.roomID }), canEdit(room) else { return }
+        guard !ItemCatalog.staysInRoom(item.type) else {
+            status = "The gift nook stays in your room"
+            return
+        }
         itemsRef(house.id, room.id).document(item.id).delete(completion: report)
         guard ItemCatalog.item(item.type) != nil else { return }      // unknown piece from another version
         var next = wallet
@@ -778,7 +798,9 @@ final class HouseStore: ObservableObject {
         }
     }
 
-    /// Only I write my wallet, so the whole document is written each time (and shown right away).
+    /// Only I write my wallet (and it's shown right away). Only its own fields are written (saveMine's mergeFields):
+    /// the same document also holds my gifts, what I opened, my café basket (see Model/Gifts.swift) and my XP, which
+    /// must survive.
     func saveWallet(_ next: Wallet) {
         wallet = next
         saveMine()
@@ -813,9 +835,13 @@ final class HouseStore: ObservableObject {
 
         houseListeners.append(houseDoc.addSnapshotListener { [weak self] snap, error in
             let data = snap?.data()
+            let fromServer = snap?.metadata.isFromCache == false
             Task { @MainActor in
                 guard let self else { return }
                 if let error { self.handle(error); return }
+                // Only the server can say the house is gone: a cached "not found" isn't (it closed the game screen,
+                // and the café with it, 17 Nov).
+                if data == nil, !fromServer { return }
                 guard let data else {
                     self.close()
                     self.openAnotherHouse(except: code)
@@ -841,6 +867,7 @@ final class HouseStore: ObservableObject {
                 // The heartbeat's first write happens before the house has loaded (and is skipped), so
                 // write now: without it, friends saw a stand-in character for up to a minute.
                 if firstLoad { self.writePresence() }
+                if firstLoad { self.collectGiftNews(houseCode: code) }       // news that arrived before the house did
                 self.ensureSharedRooms(in: code)
                 if self.status.hasPrefix("Starting") || self.status.hasPrefix("Create a house") {
                     self.status = self.isOwner ? "You are the owner" : "You are a member"
@@ -880,24 +907,30 @@ final class HouseStore: ObservableObject {
             }
         })
 
-        houseListeners.append(playersRef(code).document(uid).addSnapshotListener { [weak self] snap, error in
-            let data = snap?.data()
+        // Every player's doc (Shannon, 17 Nov: gifts): mine is my wallet; everyone's `gifts` and `opened` give the gifts
+        // waiting for me and the news about the ones I gave.
+        houseListeners.append(playersRef(code).addSnapshotListener { [weak self] snap, error in
+            let docs = snap?.documents.map { ($0.documentID, $0.data(with: .estimate)) } ?? []
             Task { @MainActor in
                 guard let self else { return }
                 if let error { self.handle(error); return }
+                guard snap != nil else { return }
+                let data = docs.first { $0.0 == self.uid }?.1
                 if let data {
                     let bag = (data["bag"] as? [String: Any] ?? [:]).compactMapValues { ($0 as? NSNumber)?.intValue }
-                    self.wallet = Wallet(coins: (data["coins"] as? NSNumber)?.intValue ?? Treehouse.catalog.startCoins, bag: bag)
+                    let next = Wallet(coins: (data["coins"] as? NSNumber)?.intValue ?? Treehouse.catalog.startCoins, bag: bag)
+                    if next != self.wallet || !self.walletLoaded { self.wallet = next }
                     self.progress = PlayerProgress(data)
                     self.walletLoaded = true
                     self.progressArrived()
                     self.refundRetired()
                     self.reclaimPlazaPieces()
                     self.topUpForDemo()
-                } else {
+                } else if !self.walletLoaded {
                     self.wallet = Wallet(coins: Treehouse.catalog.startCoins)      // first time in this house
                 }
                 self.walletLoaded = true
+                self.applyPlayers(docs, house: code)
             }
         })
 
@@ -943,13 +976,16 @@ final class HouseStore: ObservableObject {
     private func listenToItems(of rooms: [Room], house code: String) {
         for room in rooms where itemListeners[room.id] == nil {
             let roomID = room.id
-            itemListeners[roomID] = itemsRef(code, roomID).addSnapshotListener { [weak self] snap, error in
+            itemListeners[roomID] = itemsRef(code, roomID).addSnapshotListener(includeMetadataChanges: true) { [weak self] snap, error in
                 let items = snap?.documents.map { Self.parseItem(id: $0.documentID, roomID: roomID, $0.data()) } ?? []
+                let fromServer = snap?.metadata.isFromCache == false
                 Task { @MainActor in
                     guard let self else { return }
                     if let error { self.handle(error); return }
-                    self.itemsByRoom[roomID] = items
+                    if self.itemsByRoom[roomID] != items { self.itemsByRoom[roomID] = items }
                     if roomID == GameConfig.livingRoomID { self.reclaimPlazaPieces() }
+                    if fromServer { self.itemsFromServer.insert(roomID) }
+                    if roomID == self.currentRoomID { self.ensureGiftNook() }
                 }
             }
         }
@@ -979,6 +1015,7 @@ final class HouseStore: ObservableObject {
         presence = [:]
         wallet = Wallet(coins: Treehouse.catalog.startCoins)
         walletLoaded = false
+        resetGifts()
     }
 
     // MARK: - Presence
@@ -1047,6 +1084,270 @@ final class HouseStore: ObservableObject {
         var next = wallet
         next.coins += coins
         saveWallet(next)
+    }
+
+    /// The café: pay coins (a glass, the ingredients). False, and nothing changes, if there aren't enough.
+    @discardableResult
+    func spend(coins: Int) -> Bool {
+        guard coins > 0 else { return true }
+        guard house != nil, walletLoaded, wallet.coins >= coins else { return false }
+        var next = wallet
+        next.coins -= coins
+        saveWallet(next)
+        return true
+    }
+
+    /// The café's glasses you've bought, kept in your wallet's bag as "cfg_<glass>" (like the spaces' "k_<id>").
+    func ownsCafeGlass(_ glass: String) -> Bool { wallet.count("cfg_" + glass) > 0 }
+
+    /// Buy a café glass: pays and keeps it for good. False if there aren't enough coins.
+    @discardableResult
+    func buyCafeGlass(_ glass: String, price: Int) -> Bool {
+        guard house != nil, walletLoaded, wallet.coins >= price else { return false }
+        var next = wallet
+        next.coins -= price
+        next.bag["cfg_" + glass] = 1
+        saveWallet(next)
+        return true
+    }
+
+    // MARK: - Gifts (Shannon, 17 Nov: drinks and bouquets from the café, given to friends; data in Model/Gifts.swift)
+
+    /// My café basket: what I made and kept, and gifts I saved for later (oldest first). Kept in my own doc.
+    @Published private(set) var cafeBag: [CafeGiftItem] = []
+    /// Gifts from friends waiting in my gift nook, oldest first (not opened yet).
+    @Published private(set) var giftsWaiting: [GiftRecord] = []
+    /// Gifts I gave.
+    @Published private(set) var giftsGiven: [GiftRecord] = []
+    /// News to show right now ("Ivy had a sip of your bubble tea ♡"): one at a time, each gift's once.
+    @Published private(set) var giftNewsNow: GiftNews?
+
+    private var giftsForMe: [GiftRecord] = []
+    /// Every gift anyone in the treehouse gave, to anyone (to show a friend's nook when you bring them something).
+    private var allGifts: [GiftRecord] = []
+    private var myOpened: [String: GiftOpening] = [:]
+    /// What each player did with the gifts they got: player -> gift id -> opening.
+    private var openings: [String: [String: GiftOpening]] = [:]
+    private var newsQueue: [GiftNews] = []
+    private var newsShowing = false
+    private var nookCheckedRooms = Set<String>()
+
+    private func resetGifts() {
+        cafeBag = []
+        giftsWaiting = []
+        giftsGiven = []
+        giftNewsNow = nil
+        giftsForMe = []
+        allGifts = []
+        myOpened = [:]
+        openings = [:]
+        newsQueue = []
+        nookCheckedRooms = []
+        itemsFromServer = []
+    }
+
+    /// Every player's doc arrived (or changed): gifts for me, gifts I gave and what became of them, my basket.
+    private func applyPlayers(_ docs: [(String, [String: Any])], house code: String) {
+        guard house?.id == code || house == nil else { return }
+        var forMe: [GiftRecord] = [], given: [GiftRecord] = [], opened: [String: [String: GiftOpening]] = [:], all: [GiftRecord] = []
+        for (player, data) in docs {
+            for (id, value) in data["gifts"] as? [String: Any] ?? [:] {
+                guard let g = GiftRecord.parse(id: id, from: player, value) else { continue }
+                all.append(g)
+                if player == uid { given.append(g) } else if g.to == uid { forMe.append(g) }
+            }
+            opened[player] = (data["opened"] as? [String: Any] ?? [:]).compactMapValues { GiftOpening.parse($0) }
+            if player == uid {
+                let bag = (data["cafeBag"] as? [Any] ?? []).compactMap { ($0 as? String).flatMap(CafeGiftItem.fromJSON) }
+                if bag != cafeBag { cafeBag = bag }
+            }
+        }
+        giftsForMe = forMe
+        allGifts = all
+        openings = opened
+        // What I opened on this phone counts at once, even before it's back from the server.
+        myOpened.merge(opened[uid] ?? [:]) { _, server in server }
+        refreshWaiting()
+        given.sort { $0.at < $1.at }
+        if given != giftsGiven { giftsGiven = given }
+        collectGiftNews(houseCode: code)
+    }
+
+    private func refreshWaiting() {
+        let list = (giftsForMe + debugGifts).filter { myOpened[$0.id] == nil }.sorted { $0.at < $1.at }
+        if list != giftsWaiting { giftsWaiting = list }
+    }
+
+    /// A friend's name for gifts (the pretend friends of debug builds too).
+    func giftFriendName(_ player: String) -> String {
+        switch player {
+        case "debug-lisa": return "Lisa"
+        case "debug-jo": return "Jo"
+        default: return player == uid ? myName : (house?.name(of: player) ?? "A friend")
+        }
+    }
+
+    /// Everything waiting, unopened, in a friend's nook (from anyone), oldest first.
+    func nookGifts(of friend: String) -> [GiftRecord] {
+        allGifts.filter { $0.to == friend && openings[friend]?[$0.id] == nil }.sorted { $0.at < $1.at }
+    }
+
+    /// My gifts still waiting, unopened, in a friend's nook.
+    func myGiftsWaiting(for friend: String) -> [GiftRecord] {
+        giftsGiven.filter { $0.to == friend && openings[friend]?[$0.id] == nil }
+    }
+
+    /// Give something made at the café: it goes into my own doc's `gifts`, and waits in the friend's nook.
+    /// It leaves my café basket in the same write.
+    @discardableResult
+    func sendGift(_ item: CafeGiftItem, to friend: String) -> Bool {
+        guard let house, !uid.isEmpty, let json = item.json else { return false }
+        let bag = cafeBag.filter { $0.id != item.id }
+        cafeBag = bag
+        playersRef(house.id).document(uid).updateData([
+            FieldPath(["gifts", item.id]): ["to": friend, "item": json, "note": item.note, "at": FieldValue.serverTimestamp()],
+            "cafeBag": bag.compactMap(\.json),
+        ], completion: report)
+        return true
+    }
+
+    /// Opened a gift in my nook and did something with it (`how`: sip, bite, saved, vase). It leaves the nook; the
+    /// giver sees the news. Saved: it goes into my café basket.
+    func openGift(_ gift: GiftRecord, how: String) {
+        myOpened[gift.id] = GiftOpening(at: Date(), how: how)          // gone from the nook at once
+        refreshWaiting()
+        guard let house, !uid.isEmpty else { return }
+        var fields: [AnyHashable: Any] = [FieldPath(["opened", gift.id]): ["at": FieldValue.serverTimestamp(), "how": how]]
+        if how == "saved" {
+            var bag = cafeBag.filter { $0.id != gift.item.id }
+            bag.append(gift.item)
+            cafeBag = bag
+            fields["cafeBag"] = bag.compactMap(\.json)
+        }
+        playersRef(house.id).document(uid).updateData(fields, completion: report)
+    }
+
+    /// The café's basket changed (made something, kept it, gave it away).
+    func saveCafeBag(_ items: [CafeGiftItem]) {
+        guard let house, !uid.isEmpty, items != cafeBag else { return }
+        cafeBag = items
+        playersRef(house.id).document(uid).updateData(["cafeBag": items.compactMap(\.json)], completion: report)
+    }
+
+    private func newsKey(_ code: String) -> String { "giftNewsShown_\(code)_\(uid)" }
+
+    /// News about gifts I gave that friends have opened, not shown before (remembered on the phone).
+    private func collectGiftNews(houseCode code: String) {
+        let shown = Set(UserDefaults.standard.stringArray(forKey: newsKey(code)) ?? [])
+        var fresh: [(Date, GiftNews)] = []
+        for g in giftsGiven where !shown.contains(g.id) && !newsQueue.contains(where: { $0.id == g.id }) && giftNewsNow?.id != g.id {
+            guard let o = openings[g.to]?[g.id] else { continue }
+            fresh.append((o.at, GiftNews(id: g.id, text: GiftNews.line(friend: giftFriendName(g.to), item: g.item, how: o.how))))
+        }
+        newsQueue += fresh.sorted { $0.0 < $1.0 }.map(\.1)
+        pumpGiftNews()
+    }
+
+    /// One line at a time, 3.4 s each.
+    private func pumpGiftNews() {
+        guard !newsShowing, let house, !newsQueue.isEmpty else { return }
+        let next = newsQueue.removeFirst()
+        newsShowing = true
+        var shown = UserDefaults.standard.stringArray(forKey: newsKey(house.id)) ?? []
+        shown.append(next.id)
+        UserDefaults.standard.set(Array(shown.suffix(500)), forKey: newsKey(house.id))
+        giftNewsNow = next
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 3_400_000_000)
+            guard let self else { return }
+            self.newsShowing = false
+            if self.giftNewsNow?.id == next.id { self.giftNewsNow = nil }
+            self.pumpGiftNews()
+        }
+    }
+
+    /// Debug builds: launch with -giftNookFakeGifts and two pretend friends have left something in your nook (new ones
+    /// each launch), to try the nook with nobody else in the treehouse. Opening them writes to your own doc only.
+    private lazy var debugGifts: [GiftRecord] = {
+        #if DEBUG
+        guard ProcessInfo.processInfo.arguments.contains("-giftNookFakeGifts") else { return [] }
+        let stamp = Int(Date().timeIntervalSince1970)
+        let tea = CafeDrinkLook(dk: "boba", cup: "boba_round", adds: ["blacktea", "milk", "brownsugar", "pearls"], touch: "coral")
+        let drink = CafeDrink(id: "debug-gift-1-\(stamp)", name: DK.name(tea), look: tea, by: "debug-lisa", cost: 24, secret: false,
+                              note: "made this one just for you ♡")
+        let stems = ["rose", "rose", "babysbreath", "peony", "leaves"]
+        let bouquet = CafeBouquet(id: "debug-gift-2-\(stamp)", name: FL.name(stems), look: CafeBouquetLook(stems: stems),
+                                  by: "debug-jo", cost: 60, note: "")
+        let fizz = DK.types["fizz"]?.demo ?? tea
+        let drink2 = CafeDrink(id: "debug-gift-3-\(stamp)", name: DK.name(fizz), look: fizz, by: "debug-jo", cost: 18, secret: false,
+                               note: "for a sunny day")
+        // a fourth, so the glass-door nook's four places are all taken (Shannon, 18 Nov)
+        let juice = DK.types["juice"]?.demo ?? tea
+        let drink3 = CafeDrink(id: "debug-gift-4-\(stamp)", name: DK.name(juice), look: juice, by: "debug-lisa", cost: 14, secret: false,
+                               note: "")
+        return [GiftRecord(id: drink.id, from: "debug-lisa", to: uid, item: .drink(drink), note: drink.note, at: Date(timeIntervalSince1970: 1)),
+                GiftRecord(id: bouquet.id, from: "debug-jo", to: uid, item: .bouquet(bouquet), note: "", at: Date(timeIntervalSince1970: 2)),
+                GiftRecord(id: drink2.id, from: "debug-jo", to: uid, item: .drink(drink2), note: drink2.note, at: Date(timeIntervalSince1970: 3)),
+                GiftRecord(id: drink3.id, from: "debug-lisa", to: uid, item: .drink(drink3), note: "", at: Date(timeIntervalSince1970: 4))]
+        #else
+        return []
+        #endif
+    }()
+
+    // MARK: - The gift nook in every bedroom
+
+    /// Every bedroom has a gift nook (Shannon, 17 Nov). When I'm in my own room and its furniture has come from the
+    /// server, one is hung on the back wall if it's missing (and extra ones, from two phones at once, come down).
+    private func ensureGiftNook() {
+        guard let house, let roomID = currentRoomID, roomID == GameConfig.bedroomID(for: uid),
+              itemsFromServer.contains(roomID), !nookCheckedRooms.contains(roomID),
+              let room = allRooms.first(where: { $0.id == roomID }), canEdit(room) else { return }
+        nookCheckedRooms.insert(roomID)
+        let here = itemsByRoom[roomID] ?? []
+        let nooks = here.filter { $0.type == ItemCatalog.giftNookID }.sorted { $0.id < $1.id }
+        for extra in nooks.dropFirst() { itemsRef(house.id, roomID).document(extra.id).delete(completion: report) }
+        guard nooks.isEmpty, let spot = Self.giftNookSpot(in: room, items: here) else { return }
+        itemsRef(house.id, roomID).document().setData([
+            "type": ItemCatalog.giftNookID,
+            "surface": Surface.back.rawValue,
+            "col": spot.col,
+            "row": spot.row,
+            "rotation": 0,
+            "placedBy": uid,
+            "lastEditor": myName,
+            "updatedAt": FieldValue.serverTimestamp(),
+        ], completion: report)
+    }
+
+    /// Where a new gift nook hangs: low on the back wall near the middle (its catalog spot) where it doesn't cover
+    /// another hanging piece; otherwise any free spot on the wall.
+    static func giftNookSpot(in room: Room, items: [PlacedItem]) -> GridPoint? {
+        let def = ItemCatalog.giftNook
+        let grid = GridLogic.grid(of: .back, in: room)
+        let others = items.filter { $0.surface == .back }.compactMap { wallBox($0.definition, col: $0.col, row: $0.row) }
+        let pref = def.preferredSpot ?? GridPoint(col: grid.cols / 2, row: grid.rows - 3)
+        var candidates: [GridPoint] = []
+        for r in 0..<grid.rows { for c in 0..<grid.cols { candidates.append(GridPoint(col: c, row: r)) } }
+        candidates.sort {
+            2 * pow(Double($0.col - pref.col), 2) + pow(Double($0.row - pref.row), 2)
+                < 2 * pow(Double($1.col - pref.col), 2) + pow(Double($1.row - pref.row), 2)
+        }
+        if let spot = candidates.first(where: { p in
+            guard GridLogic.canPlace(def, at: p, on: .back, room: room, items: items),
+                  let box = wallBox(def, col: p.col, row: p.row) else { return false }
+            return !others.contains { $0.insetBy(dx: 0.02, dy: 0.02).intersects(box) }
+        }) { return spot }
+        return GridLogic.freeSpot(for: def, room: room, items: items)?.0
+    }
+
+    /// A hanging piece's box on the back wall, in metres (x across from the middle, y up), as NodeFactory draws it.
+    private static func wallBox(_ def: ItemDefinition, col: Int, row: Int) -> CGRect? {
+        guard let image = NodeFactory.image(named: def.assetName) else { return nil }
+        let w = Double(def.width), h = w * Double(image.size.height / max(image.size.width, 1))
+        let g = Treehouse.grid
+        let x = min(max(Treehouse.wallX(col: col), -g.wallX + w / 2), g.wallX - w / 2)
+        let y = min(max(Treehouse.wallY(row: row), 0.35 + h / 2), max(0.35 + h / 2, 5.6 - h / 2))
+        return CGRect(x: x - w / 2, y: y - h / 2, width: w, height: h)
     }
 
     // MARK: - Firestore paths & parsing
@@ -1195,7 +1496,8 @@ final class HouseStore: ObservableObject {
               ownerID: d["ownerID"] as? String ?? "",
               members: d["members"] as? [String] ?? [],
               memberNames: d["memberNames"] as? [String: String] ?? [:],
-              maxPlayers: d["maxPlayers"] as? Int ?? GameConfig.defaultMaxPlayers)
+              maxPlayers: d["maxPlayers"] as? Int ?? GameConfig.defaultMaxPlayers,
+              treeBg: Treehouse.treeBackground(d["treeBg"] as? String).id)
     }
 
     nonisolated private static func parseRoom(id: String, _ d: [String: Any]) -> Room? {
@@ -1263,4 +1565,8 @@ final class HouseStore: ObservableObject {
         }
         print("Firebase error:", error)
     }
+}
+
+extension Timestamp: GiftTimestamp {
+    var date: Date { dateValue() }
 }

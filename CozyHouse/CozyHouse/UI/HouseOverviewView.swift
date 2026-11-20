@@ -81,7 +81,25 @@ struct HouseOverviewView: View {
                     .animation(.easeOut(duration: 0.3), value: placedRooms.map(\.room.space))   // switched in Decorate
             }
             .scrollDisabled(oneScreen)
+            // Behind the tree: its own sky colour above and its ground colour below, so pulling the tree past
+            // either end shows more sky or more grass, never white (Shannon, 19 Nov).
+            .background {
+                let edges = TreeEdges.colors(Treehouse.homeTreePicture(for: store.house?.treeBg))
+                VStack(spacing: 0) {
+                    // above: the picture's top row stretched up, so the trunk and the sky carry on
+                    Group {
+                        if let strip = edges.strip { Image(uiImage: strip).resizable() } else { edges.top }
+                    }
+                    .frame(maxHeight: .infinity)
+                    edges.bottom.frame(maxHeight: .infinity)
+                }
+                .ignoresSafeArea()
+                .animation(.easeInOut(duration: 0.35), value: store.house?.treeBg)
+            }
             .defaultScrollAnchor(.bottom)       // start at the bottom of the tree, like the demo
+            // The rooms and the café draw their skies from this (Treehouse.roomPicture).
+            .onAppear { Treehouse.currentTreeBg = Treehouse.treeBackground(store.house?.treeBg).id }
+            .onChange(of: store.house?.treeBg) { _, id in Treehouse.currentTreeBg = Treehouse.treeBackground(id).id }
             // No bottom bar any more: the tree runs to the bottom of the screen (Shop and Decorate float on it).
             .contentMargins(.bottom, 0, for: .scrollContent)
             .task(id: trial?.roomID ?? focusRoomID) {
@@ -117,8 +135,18 @@ struct HouseOverviewView: View {
     /// here (and the reading nook), cut out of the full tree picture. See Treehouse.grownAreas.
     @ViewBuilder
     private var treePicture: some View {
-        if Treehouse.catalog.home != nil, let home = NodeFactory.image(named: tree.img) {
-            Image(uiImage: home).resizable()            // the forest clearing (empty player decks)
+        if Treehouse.catalog.home != nil, NodeFactory.image(named: tree.img) != nil {
+            // The house's chosen background (Shannon, 19 Nov): the same tree with different scenery; a new choice
+            // cross-fades over the old one.
+            let name = Treehouse.homeTreePicture(for: store.house?.treeBg)
+            ZStack {
+                if let home = NodeFactory.image(named: name) ?? NodeFactory.image(named: tree.img) {
+                    Image(uiImage: home).resizable()
+                        .id(name)
+                        .transition(.opacity)
+                }
+            }
+            .animation(.easeInOut(duration: 0.35), value: name)
         } else if let decks = NodeFactory.image(named: Treehouse.decksTreePicture) {
             Image(uiImage: decks).resizable()           // bare decks at the players' spots
         } else if let image = NodeFactory.image(named: tree.img) {
@@ -392,6 +420,22 @@ struct HouseOverviewView: View {
         .padding(.horizontal, 13).padding(.vertical, 8)
         .background(Capsule().fill(TH.card).shadow(color: TH.shadow, radius: 5, y: 2))
         .overlay(Capsule().strokeBorder(TH.honey, lineWidth: 2))
+        .overlay(alignment: .topTrailing) {
+            // Gifts from friends waiting in your gift nook (Shannon, 17 Nov).
+            let waiting = room.kind == .bedroom && room.ownerID == store.uid ? store.giftsWaiting.count : 0
+            if waiting > 0 {
+                Text("\(waiting)")
+                    .font(.system(size: 12, weight: .heavy, design: .rounded))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 5)
+                    .frame(minWidth: 21, minHeight: 21)
+                    .background(Capsule().fill(Color(hex: "#E0563B")))
+                    .overlay(Capsule().strokeBorder(Color(hex: "#FFF8EC"), lineWidth: 2))
+                    .fixedSize()
+                    .offset(x: 8, y: -9)
+                    .accessibilityLabel("\(waiting) \(waiting == 1 ? "gift" : "gifts") waiting")
+            }
+        }
     }
 
     private func emptySpot(_ spot: TreeCatalog.Spot, s: CGFloat) -> some View {
@@ -484,5 +528,68 @@ struct HouseOverviewView: View {
 extension Color {
     init(hex: String) {
         self.init(uiColor: UIColor(hex: hex))
+    }
+}
+
+/// The edges of a tree picture, worked out once per picture, for the backdrop behind the tree so an overscroll never
+/// shows white (Shannon, 19 Nov): its top row (median of the top rows, smoothed sideways so a star or cloud speck
+/// doesn't become a streak) to stretch upward, and the average colour of its top and bottom rows.
+enum TreeEdges {
+    typealias Edges = (top: Color, bottom: Color, strip: UIImage?)
+    private static var cache: [String: Edges] = [:]
+
+    static func colors(_ name: String) -> Edges {
+        if let hit = cache[name] { return hit }
+        let fallback: Edges = (top: Color(hex: "#91D9EE"), bottom: Color(hex: "#B5C85E"), strip: nil)
+        guard let cg = NodeFactory.image(named: name)?.cgImage, cg.height > 16,
+              let top = pixels(cg, y: 0, rows: 8), let bottom = pixels(cg, y: cg.height - 8, rows: 8) else { return fallback }
+        let result: Edges = (top: average(top), bottom: average(bottom), strip: strip(top, width: cg.width))
+        cache[name] = result
+        return result
+    }
+
+    /// RGBA bytes of `rows` rows starting at `y`.
+    private static func pixels(_ cg: CGImage, y: Int, rows: Int) -> [UInt8]? {
+        guard let part = cg.cropping(to: CGRect(x: 0, y: y, width: cg.width, height: rows)) else { return nil }
+        let w = part.width, h = part.height
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        guard let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                  space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.draw(part, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return px
+    }
+
+    private static func average(_ px: [UInt8]) -> Color {
+        var r = 0, g = 0, b = 0
+        for i in stride(from: 0, to: px.count, by: 4) { r += Int(px[i]); g += Int(px[i + 1]); b += Int(px[i + 2]) }
+        let n = Double(px.count / 4) * 255
+        return Color(red: Double(r) / n, green: Double(g) / n, blue: Double(b) / n)
+    }
+
+    /// One row: per column the median of the rows, then a sideways median over 11 columns.
+    private static func strip(_ px: [UInt8], width w: Int) -> UIImage? {
+        let rows = px.count / 4 / w
+        var row = [UInt8](repeating: 255, count: w * 4)
+        for x in 0..<w {
+            for c in 0..<3 {
+                let v = (0..<rows).map { px[($0 * w + x) * 4 + c] }.sorted()
+                row[x * 4 + c] = v[v.count / 2]
+            }
+        }
+        var out = row
+        for x in 0..<w {
+            for c in 0..<3 {
+                let v = (max(0, x - 5)...min(w - 1, x + 5)).map { row[$0 * 4 + c] }.sorted()
+                out[x * 4 + c] = v[v.count / 2]
+            }
+        }
+        guard let provider = CGDataProvider(data: Data(out) as CFData),
+              let img = CGImage(width: w, height: 1, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4,
+                                space: CGColorSpaceCreateDeviceRGB(),
+                                bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                                provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+        else { return nil }
+        return UIImage(cgImage: img)
     }
 }

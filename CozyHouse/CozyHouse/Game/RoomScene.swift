@@ -9,6 +9,8 @@ struct RoomSnapshot: Equatable {
     var visitors: [Visitor]
     var editable: Bool
     var selectedID: String?
+    /// What's waiting in this room's gift nook, shown behind its glass doors (your own room only; Shannon, 18 Nov).
+    var nookGifts: [CafeGiftItem] = []
     /// Chores waiting in this room, drawn as small animated props on the floor (tap one to play it).
     var chores: [ChoreProp] = []
     /// The chore Activities brought you here for: a hand points at it.
@@ -47,6 +49,13 @@ final class RoomScene: SKScene {
     var onSelectionAnchor: ((CGPoint?) -> Void)?
     /// Tapped an empty spot (the terraces) with nothing selected that fits there: its index in the catalog's spots.
     var onEmptySpot: ((Int) -> Void)?
+    /// Outside Decorate: tapped the gift nook (its close-up opens; Shannon, 17 Nov).
+    var onTapNook: ((PlacedItem) -> Void)?
+    /// Where the gift nook's picture is, in the view's coordinates (nil: no nook in this room). For its count badge
+    /// and the zoom into its close-up.
+    var onNookFrame: ((CGRect?) -> Void)?
+    private var nookTap: (item: PlacedItem, start: CGPoint)?
+    private var lastNookFrame: CGRect?
     /// Tapped the notice board painted on the big deck's trunk (Treehouse.taskBoardAreas): the task board.
     var onTaskBoard: (() -> Void)?
     /// Tapped the stars sign standing on the big deck (Treehouse.starsSignAreas): this week's stars.
@@ -157,9 +166,20 @@ final class RoomScene: SKScene {
     /// music (a short burst of noise on the phone when entering a room).
     override func didMove(to view: SKView) {
         super.didMove(to: view)
+        // The treehouse's background changed: the same room with the new sky (Shannon, 19 Nov).
+        if treeBgObserver == nil {
+            treeBgObserver = NotificationCenter.default.addObserver(forName: Treehouse.treeBackgroundChanged, object: nil,
+                                                                    queue: .main) { [weak self] _ in
+                guard let self else { return }
+                self.backgroundLayer.removeAllChildren()
+                self.backgroundLayer.addChild(NodeFactory.backgroundNode(camera: self.camera_))
+            }
+        }
         if !Sound.off { audioEngine.stop() }        // (touching it starts it: not when sound is off for testing)
         updateSelectionHighlight()
         replanBlockedWalks()
+        lastNookFrame = nil
+        reportNook()
     }
 
     // MARK: - Applying data
@@ -185,7 +205,8 @@ final class RoomScene: SKScene {
         for item in new.items where item.surface == .floor || item.surface == .back {
             seen.insert(item.id)
             if drag?.item.id == item.id { continue }          // don't fight the finger
-            if let existing = itemNodes[item.id], existing.item == item { continue }
+            let nookChanged = item.type == ItemCatalog.giftNookID && old?.nookGifts != new.nookGifts
+            if let existing = itemNodes[item.id], existing.item == item, !nookChanged { continue }
             itemNodes[item.id]?.node.removeFromParent()
             let node = makeNode(for: item)
             itemNodes[item.id] = (item, node)
@@ -206,6 +227,21 @@ final class RoomScene: SKScene {
         }
         if old?.items != new.items { replanBlockedWalks() }
         syncVisitors(new.visitors)
+        reportNook()
+    }
+
+    /// Tell SwiftUI where the gift nook is drawn (only when that changes).
+    private func reportNook() {
+        var frame: CGRect?
+        if let view, let entry = itemNodes.values.first(where: { $0.item.type == ItemCatalog.giftNookID }) {
+            let f = entry.node.calculateAccumulatedFrame()          // board coordinates
+            let a = convertPoint(toView: convert(CGPoint(x: f.minX, y: f.maxY), from: board))
+            let b = convertPoint(toView: convert(CGPoint(x: f.maxX, y: f.minY), from: board))
+            if view.bounds.width > 0 { frame = CGRect(x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y) }
+        }
+        guard frame != lastNookFrame else { return }
+        lastNookFrame = frame
+        DispatchQueue.main.async { [weak self] in self?.onNookFrame?(frame) }
     }
 
     /// Draw the scrapbook's things again (the room was rebuilt, or something about them changed).
@@ -287,6 +323,9 @@ final class RoomScene: SKScene {
 
     private func makeNode(for item: PlacedItem) -> SKNode {
         let node = NodeFactory.itemNode(for: item, camera: camera_)
+        if item.type == ItemCatalog.giftNookID {
+            MainActor.assumeIsolated { NookRoomArt.dress(node, gifts: snapshot?.nookGifts ?? []) }
+        }
         let a = camera_.anchor(of: item)
         let layer: SKNode
         switch item.definition.layer {
@@ -303,6 +342,8 @@ final class RoomScene: SKScene {
         layer.addChild(node)
         return node
     }
+
+    private var treeBgObserver: NSObjectProtocol?
 
     private func rebuildRoom(_ room: Room) {
         builtRoom = room
@@ -372,38 +413,10 @@ final class RoomScene: SKScene {
         }
     }
 
-    /// A soft glow that breathes along the edge of `r`, a glint that sweeps across it now and then, its name on a
-    /// little cream tag above it, and (`hint`) a hand tapping at it.
+    /// Its name on a little cream tag above it, and (`hint`) a hand tapping at it. No glow or sweeping glint around
+    /// the board or the stars sign any more (Shannon, 19 Nov: the caption is enough; no outline pulsing).
     private func highlight(_ r: CGRect, title: String, busy: Bool, hint: Bool) {
         let side = min(r.width, r.height)
-        let glow = SKShapeNode(rect: r.insetBy(dx: -side * 0.03, dy: -side * 0.03), cornerRadius: side * 0.08)
-        glow.strokeColor = SKColor(hex: "#FFE9A6")
-        glow.fillColor = .clear
-        glow.lineWidth = max(side * 0.022, 3)
-        glow.glowWidth = max(side * 0.05, 6)
-        glow.alpha = 0.25
-        let breathe = busy ? 0.55 : 0.9
-        glow.run(.repeatForever(.sequence([.fadeAlpha(to: busy ? 1 : 0.85, duration: breathe),
-                                           .fadeAlpha(to: 0.2, duration: breathe)])))
-        deckDecor.addChild(glow)
-
-        let glint = SKShapeNode(rectOf: CGSize(width: r.width * 0.14, height: r.height * 1.3), cornerRadius: r.width * 0.07)
-        glint.fillColor = SKColor(white: 1, alpha: 0.35)
-        glint.strokeColor = .clear
-        glint.zRotation = -0.35
-        let crop = SKCropNode()
-        let maskShape = SKShapeNode(rect: r, cornerRadius: side * 0.06)
-        maskShape.fillColor = .white
-        crop.maskNode = maskShape
-        crop.addChild(glint)
-        glint.position = CGPoint(x: r.minX - r.width * 0.2, y: r.midY)
-        glint.run(.repeatForever(.sequence([
-            .wait(forDuration: 2.6 + Double(r.minX.truncatingRemainder(dividingBy: 7)) * 0.1),
-            .moveTo(x: r.maxX + r.width * 0.2, duration: 0.9),
-            .moveTo(x: r.minX - r.width * 0.2, duration: 0),
-        ])))
-        deckDecor.addChild(crop)
-
         if let tagImage = Self.tagImage(title) {
             let h = max(min(r.height * 0.2, 48), 34)
             let tag = SKSpriteNode(texture: SKTexture(image: tagImage),
@@ -801,6 +814,7 @@ final class RoomScene: SKScene {
     private func placeBoard() {
         board.position = CGPoint(x: -panX * board.xScale, y: 0)
         if snapshot?.selectedID != nil { updateSelectionHighlight() }      // keep ✕ / ✓ over the piece
+        reportNook()
     }
 
     // MARK: - Selection highlight
@@ -839,12 +853,20 @@ final class RoomScene: SKScene {
         pan = camera_.isMultiFloor && Treehouse.terracesSlide ? (touch.location(in: self).x, panX) : nil
         panMoved = false
         tappedSpot = nil
+        nookTap = nil
         tappedTarget = nil
         let p = touch.location(in: board)
         // Outside Decorate: a chore's prop, the painted task board or the stars sign takes the tap.
         if snapshot?.editable != true, let target = tapTarget(at: p) {
             tappedTarget = target
             tapStart = touch.location(in: self)
+            return
+        }
+        // Not decorating: the gift nook can be tapped (furniture standing in front of it doesn't hide it).
+        if snapshot?.editable != true, onTapNook != nil, let entry = itemNodes.values.first(where: {
+            $0.item.type == ItemCatalog.giftNookID && $0.node.calculateAccumulatedFrame().contains(p)
+        }) {
+            nookTap = (entry.item, touch.location(in: self))
             return
         }
         guard let snap = snapshot, snap.editable else { return }
@@ -980,6 +1002,14 @@ final class RoomScene: SKScene {
             propTouch = nil                                  // (the scrapbook's board shares the painted board)
             return
         }
+        if let tap = nookTap {                               // the gift nook (Shannon's, a piece on the wall)
+            nookTap = nil
+            propTouch = nil
+            if let p = touches.first?.location(in: self), hypot(p.x - tap.start.x, p.y - tap.start.y) < 14 {
+                onTapNook?(tap.item)
+            }
+            return
+        }
         if let t = propTouch {
             propTouch = nil
             pan = nil
@@ -1012,10 +1042,12 @@ final class RoomScene: SKScene {
         }
         itemNodes[d.item.id] = (placed, makeNode(for: placed))
         updateSelectionHighlight()
+        reportNook()
         if !d.spotChoices.isEmpty { refreshSpots() }
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        nookTap = nil
         propTouch = nil
         touchesEnded(touches, with: event)
     }

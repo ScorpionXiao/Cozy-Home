@@ -148,8 +148,8 @@ final class ScrapbookStore: ObservableObject {
                                     fresh: pages.filter { $0.by != uid && !seenBoard.contains($0.id) }.count)
         } else if room.kind == .bedroom {
             let owner = room.ownerID
-            extras.nook = NookTag(waiting: owner == uid ? gifts(for: owner).filter { !$0.opened }.count : 0,
-                                  glow: carry?.to == owner)
+            // One gift nook per room (Shannon, 19 Nov): the scrapbook's striped one (the old nook picture) is gone;
+            // drawings go into the glass-door gift nook, which HouseView sends to the scrapbook's nook screen.
             extras.hung = keepsakes.filter { $0.owner == owner && $0.hung }.suffix(RoomExtras.wallSpots.count)
                 .map { HungDrawing(id: $0.id, image: $0.image) }
         }

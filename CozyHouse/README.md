@@ -115,6 +115,69 @@ What's in it:
     - It's a copy of the design project's `cafe-deck-sim.html`; copy it again when the sim changes.
     - It runs on its own for now (stand-in friends, its own coins).
     - The back arrow on its deck returns to the tree. Activities chores still use the native café room.
+  - **The drinks hut as P3 (19 Nov, Shannon):** testers tapped the "Choose a drink to make" pill instead of the drinks,
+    and half the screen was the empty counter front. `UI/Cafe/CafeDrinksHutP3.swift` (on while `CafeHutModel.p3` is
+    true; the old `CafeDrinksHut` is kept): the drinks and then the glasses stand on wooden stands with hanging paper
+    tags (names, then prices), a chalkboard by the tree says what to do ("Tap a drink", the drink's name, "Pick a
+    glass", "Add what you like", "Make it yours"), the ingredients sit on saucers along the counter in two rows you
+    swipe (labels with the price on a coin badge; a picked one stays, its saucer glows and its label turns green with a
+    tick, and its icon hops into the glass), and the chosen glass waits on the gingham mat in front. While you add ingredients and the straw it rises off
+    the mat and stands big (152 x 186) on the counter in the middle of the screen (`CafeHutModel.P3.big`), you step
+    aside to the left under the chalkboard, and the two rows sit on the counter below it (Shannon, 19 Nov: the glass is
+    the main thing then). A step change clears
+    the old things (lift away, stands sink) before the new ones land (`land` 0.4 s); the rows nudge sideways and
+    "Swipe for more" shows once. Serving, coins, the tray and Take a sip / Give are unchanged. Art by ChatGPT:
+    `cf_dk_p3_scene`, `_stand`, `_tag`, `_saucer`, `_chalkboard`. The basket is shelved (no Keep or Save for later).
+    Glasses are paid for with every drink, added to "Serve drink" (`CafeHutModel.glassPrice`, `total`;
+    Shannon, 19 Nov: buying one once doesn't make it yours, so no "Yours" tags; `buyCafeGlass` / `ownsCafeGlass` are no
+    longer used by the hut). Brown sugar is out of the bubble tea shop for now (its swirly tiger stripes looked wrong); its data and the Tiger
+    Milk Tea recipe are kept.
+  - **Taking a gift to a friend's room (19 Nov, Shannon):** after you pick a friend and tap Give, you leave the café and
+    you're in their room (`HouseView.takeToFriend`, `HouseStore.carrying`): your character is there, their nook glows
+    with "Tap to put your … in" (`NookCarryHighlight`), and "For Ari" waits at the bottom (`NookCarryChip`; tap it to go
+    back to their room). Tap the nook: the room zooms in on it like your own (`NookDropView`), and you drag the gift
+    in (below); then the doors close and it zooms back out to their room, where it shows through their glass (a
+    friend's nook in their room now shows what's waiting for them, `HouseStore.nookGifts(of:)`). A friend with no room
+    (the pretend friends of `-cafeFakeFriends`) gets it in the café instead:
+  - **Loading screen (19 Nov, Shannon):** the jump from the café to the friend's room goes through `TreeLoadingView`
+    (`UI/TreeLoadingView.swift`): the treehouse picture blurred behind a cream veil, your character walking on the
+    spot with what you're carrying, "Off to Ari's deck / with your …", a sage progress bar with a leaf and the %. The
+    bar runs to ~60% and eases toward 86% while the room loads, fills once `currentRoomID` is theirs and their nook
+    has been drawn (`nookFrame`), at least 1 s, then fades (`HouseView.takeToFriend`). Reusable for other jumps.
+    Smoothness (Shannon, 19 Nov: a short lag before the loading screen): its state is `TravelModel.shared` (not
+    HouseStore, so showing it redraws only `TravelOverlay`, not the game and café behind it); it fades in over the café
+    the moment you tap Give (the drinks hut hands the gift over at once), timed from its first frame on screen; the
+    blurred treehouse is made ahead (`TreeLoadingBackdrop.prepare()` when the café opens) and your side view warmed;
+    once it covers everything (0.5 s) the café is removed with no animation (`UIView.setAnimationsEnabled(false)` + a
+    transaction; the game's identical copy is underneath), and only then is their room entered and built.
+  - **Putting it in (19 Nov):** their gift nook fades in over the café (`UI/Cafe/CafeDelivery.swift`,
+    `CafeModel.delivery`): the glass doors open, what's already waiting for them stands on the shelves with the givers'
+    faces (`HouseStore.nookGifts(of:)`, from every player's gifts), the next free place glows with a dashed outline and a
+    +, and what you made waits at the bottom ("Drag it into Ari's nook"; a finger shows the way after 2 s). Drag it in:
+    let go near the glowing place (or over the nook's front) and it arcs into it, your face tag pops on, hearts, the
+    doors close, and you're back ("Your … is waiting in Ari's gift nook ♡"); let go elsewhere and it springs back. The
+    gift is sent (`sendGift`) when it lands (`CafeModel.delivered()`). VoiceOver: an action puts it in. With four
+    already waiting, it takes the fourth place and the rest show as "+N waiting".
+  - **Real gifts and the gift nook (17 Nov, evening; Shannon):**
+    - A drink or bouquet given in the café waits in the friend's **gift nook**, a piece that hangs on their room's back
+      wall (`gift_nook`, defined in `ItemCatalog`, not the catalog JSON; drawn from `cf_nook_glass_closed`). Every
+      bedroom has one: new rooms start with it, and an owner's room gets one when they open it. It moves in Decorate
+      but can't be put away, and it's never in the Shop or the Decorate tray.
+    - **Glass doors (18 Nov, Shannon):** the nook is a cabinet with two glass doors (art by ChatGPT, pieces
+      `cf_nook_glass_*`). In your own room your waiting gifts already show through the glass (`NookRoomArt` dresses the
+      SpriteKit piece: the empty cabinet, the gifts drawn as pictures, the closed doors on top; `RoomSnapshot.nookGifts`),
+      so nothing pops out of nowhere in the close-up. It always has room for at least 4 gifts: two on each shelf
+      (more than 4: "+N waiting" under it).
+    - Tapping your own nook zooms into its close-up (`UI/Cafe/CafeGiftNook.swift`): the doors swing open as the zoom
+      settles (`NookDoors`), gifts stand on the two shelves with the giver's face (and a note), tap one to open it.
+      Drinks: Take a sip; bouquets: Keep it; both: Save for later (into your café basket). The back arrow closes the
+      doors, then zooms out. A friend's nook just says what it's for (its shelves look empty to you).
+    - A red count on your nook and on your deck's plaque while gifts wait; the giver gets a toast once per gift
+      ("Bo had a sip of your bubble tea ♡").
+    - Everyone in a treehouse needs this build: older builds write the whole `players` doc and would wipe its gifts.
+    - Debug builds: launch with `-giftNookFakeGifts` for four pretend gifts in your nook (new ones each launch), and
+      `-giftNookDemo` to skip the title, go to your room, open the nook, open a gift and close it all on its own (for
+      recording it in the simulator).
   - **Spaces are smaller and sit on their branch (17 Nov, afternoon; Shannon):**
     - On bare trees a bought space is drawn at `Treehouse.spaceScale` (0.72) of the plain deck's width.
     - Its bottom middle sits at the spot's `b` (top of the branch, in tree pixels).
@@ -461,9 +524,16 @@ cozyHouses/{CODE}/rooms/bedroom_{uid}       kind:"bedroom", ownerID, theme, grid
 cozyHouses/{CODE}/rooms/{room}/items/{id}   type, surface(floor/back), col, row, rotation(0/1), placedBy, lastEditor, updatedAt
 cozyHouses/{CODE}/presence/{uid}            name, roomID, activity, updatedAt   (heartbeat every 60 s)
 cozyHouses/{CODE}/players/{uid}             coins, bag:{pieceID: count, "k_<kind>": 1}   (your coins and storage)
+                                            gifts.{giftId}: {to, item: "<CafeGiftItem JSON>", note, at}   (what you gave)
+                                            opened.{giftId}: {at, how: sip|bite|saved|vase}               (what you opened)
+                                            cafeBag: ["<CafeGiftItem JSON>", ...]                          (your café basket)
 cozyHouses/{CODE}/drawings/{id}             by, image (JPEG bytes), at, place:"board"/"nook", to, note, opened, savedBy:[uid]   (fade after 72 h)
 cozyHouses/{CODE}/keepsakes/{id}            owner, by, image (JPEG bytes), savedAt, hung   (saved drawings, never fade)
 ```
+
+Gifts need no rule changes: each player only writes their own doc (the giver its `gifts`, the receiver its `opened`),
+and everyone in the treehouse reads all the `players` docs to find gifts for them and news about theirs
+(`Model/Gifts.swift`). The wallet is saved with `mergeFields` so these fields survive.
 
 Bedrooms may also have `space` (a kind id like `acorn`) once their owner switched kinds.
 

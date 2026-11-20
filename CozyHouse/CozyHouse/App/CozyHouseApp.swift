@@ -107,6 +107,15 @@ struct RootView: View {
                     .transition(.opacity)
             }
         }
+        #if DEBUG
+        .task {
+            // Debug builds: -giftNookDemo goes past the title screen on its own (HouseView then opens the gift nook).
+            guard ProcessInfo.processInfo.arguments.contains("-giftNookDemo") else { return }
+            for _ in 0..<80 where !store.ready { try? await Task.sleep(nanoseconds: 250_000_000) }
+            inFlow = store.myLook?.preset == nil || needsHome
+            entered = true
+        }
+        #endif
         .animation(.easeInOut(duration: 0.3), value: entered)
         .animation(.easeInOut(duration: 0.3), value: inFlow)
         .animation(.easeInOut(duration: 0.3), value: store.editingCharacter)

@@ -13,6 +13,8 @@ struct HouseSettingsView: View {
     @State private var houseName = ""
     @State private var confirmDelete = false
     @State private var copied = false
+    @State private var bgRow: CGRect = .zero          // the background row's content, in its scroll view
+    @State private var bgViewport: CGFloat = 1        // the background row's visible width
     // Sound and vibration (the teammate's feedback branch, merged 15 Nov): stored on the phone.
     @AppStorage(Haptics.settingKey) private var hapticsOn = true
     @AppStorage(Sound.musicKey) private var musicOn = true
@@ -34,6 +36,7 @@ struct HouseSettingsView: View {
                     VStack(alignment: .leading, spacing: 16) {
                         titleTab(house)
                         codeCard(house)
+                        backgroundCard(house)       // right under the code, so it shows without scrolling
                         playersCard(house)
                         decorateCard(house)
                         meCard
@@ -154,21 +157,23 @@ struct HouseSettingsView: View {
 
     // MARK: Cards
 
+    /// The house code to share: compact (Shannon, 19 Nov), one row with the code and small Copy and Send
+    /// buttons, so the Background card below it shows without scrolling.
     private func codeCard(_ house: House) -> some View {
         cardBox("Invite a friend") {
-            HStack(spacing: 8) {
-                ForEach(Array(house.id.enumerated()), id: \.offset) { pair in
-                    Text(String(pair.element))
-                        .font(OB.title(30))
-                        .frame(maxWidth: .infinity).frame(height: 62)
-                        .background(RoundedRectangle(cornerRadius: 14).fill(TH.panel))
-                        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(TH.honey, lineWidth: 2))
+            HStack(spacing: 6) {
+                HStack(spacing: 6) {
+                    ForEach(Array(house.id.enumerated()), id: \.offset) { pair in
+                        Text(String(pair.element))
+                            .font(.system(size: 22, weight: .black, design: .rounded))
+                            .frame(maxWidth: .infinity).frame(height: 44)
+                            .background(RoundedRectangle(cornerRadius: 11).fill(Color(hex: "#FBEFD0")))
+                            .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(Color(hex: "#E3D3B5"), lineWidth: 2))
+                    }
                 }
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("House code \(house.id.map(String.init).joined(separator: " "))")
-            HStack(spacing: 10) {
-                chunkyButton(copied ? "Copied!" : "Copy code", icon: copied ? "checkmark" : "doc.on.doc") {
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("House code \(house.id.map(String.init).joined(separator: " "))")
+                Button {
                     UIPasteboard.general.string = house.id
                     Haptics.light()
                     Sound.play("ui_copy")
@@ -177,13 +182,31 @@ struct HouseSettingsView: View {
                         try? await Task.sleep(nanoseconds: 1_600_000_000)
                         copied = false
                     }
-                }
-                ShareLink(item: "Come live in my treehouse in Cosy Home! House code: \(house.id)") {
-                    chunkyLabel("Send", icon: "square.and.arrow.up", filled: false)
+                } label: {
+                    iconTile(copied ? "checkmark" : "doc.on.doc", filled: true)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(copied ? "Copied" : "Copy code")
+                ShareLink(item: "Come live in my treehouse in Treebrooke! House code: \(house.id)") {
+                    iconTile("square.and.arrow.up", filled: false)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Send code")
             }
+            .padding(.bottom, 3)                        // room for the buttons' wooden shadow
         }
+    }
+
+    /// A small square button in the chunky style (Copy and Send on the invite card).
+    private func iconTile(_ icon: String, filled: Bool) -> some View {
+        Image(systemName: icon)
+            .font(.system(size: 16, weight: .heavy))
+            .foregroundStyle(filled ? .white : ink)
+            .frame(width: 44, height: 44)
+            .background(RoundedRectangle(cornerRadius: 13)
+                .fill(filled ? accent : Color(hex: "#FFFDF7"))
+                .shadow(color: wood, radius: 0, y: 3))
+            .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(wood, lineWidth: 2))
     }
 
     private func playersCard(_ house: House) -> some View {
@@ -296,6 +319,89 @@ struct HouseSettingsView: View {
         .tint(leaf)
         .frame(height: 46)
         .onChange(of: isOn.wrappedValue) { _, on in changed(on) }
+    }
+
+    /// The tree's background, one for the whole house (Shannon, 19 Nov): any member picks it; everyone sees it.
+    private func backgroundCard(_ house: House) -> some View {
+        cardBox("Background", note: "Everyone in \(house.name) sees the same background.") {
+            VStack(spacing: 8) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(Treehouse.treeBackgrounds) { bg in
+                            backgroundChoice(bg, on: bg.id == house.treeBg)
+                        }
+                    }
+                    .padding(.vertical, 3).padding(.horizontal, 2)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("bgRow")) } action: { bgRow = $0 }
+                }
+                .coordinateSpace(name: "bgRow")
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { bgViewport = $0 }
+                scrollCapsule
+            }
+        }
+    }
+
+    /// A tiny capsule under the background row that follows the scroll, so it's clear the row slides sideways
+    /// (Shannon, 19 Nov). Hidden when every background fits.
+    @ViewBuilder private var scrollCapsule: some View {
+        let track: CGFloat = 54
+        let content = max(bgRow.width, 1)
+        let shown = min(1, bgViewport / content)
+        if shown < 0.99 {
+            let thumb = max(16, track * shown)
+            let progress = min(1, max(0, -bgRow.minX / max(1, content - bgViewport)))
+            ZStack(alignment: .leading) {
+                Capsule().fill(wood.opacity(0.16))
+                Capsule().fill(wood.opacity(0.55))
+                    .frame(width: thumb)
+                    .offset(x: (track - thumb) * progress)
+            }
+            .frame(width: track, height: 5)
+            .frame(maxWidth: .infinity)
+            .accessibilityHidden(true)
+        }
+    }
+
+    private func backgroundChoice(_ bg: Treehouse.TreeBackground, on: Bool) -> some View {
+        Button {
+            guard !on else { return }
+            Haptics.light()
+            Sound.play("ui_pop")
+            store.setTreeBackground(bg.id)
+        } label: {
+            VStack(spacing: 5) {
+                ZStack(alignment: .topTrailing) {
+                    Group {
+                        if let thumb = UIImage(named: bg.thumb) {
+                            Image(uiImage: thumb).resizable().scaledToFill()
+                        } else {
+                            Color(hex: "#CFE8C0")
+                        }
+                    }
+                    .frame(width: 64, height: 92)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(on ? accent : wood.opacity(0.55),
+                                                                            lineWidth: on ? 3 : 1.5))
+                    if on {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 10, weight: .black))
+                            .foregroundStyle(.white)
+                            .frame(width: 20, height: 20)
+                            .background(Circle().fill(accent))
+                            .overlay(Circle().strokeBorder(.white, lineWidth: 1.5))
+                            .offset(x: 5, y: -5)
+                    }
+                }
+                Text(bg.label)
+                    .font(.system(size: 11.5, weight: on ? .heavy : .bold, design: .rounded))
+                    .foregroundStyle(on ? ink : soft)
+                    .lineLimit(2).multilineTextAlignment(.center)
+                    .frame(width: 70, height: 30, alignment: .top)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(bg.label) background")
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private var ownerCard: some View {
